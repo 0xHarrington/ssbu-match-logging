@@ -398,6 +398,11 @@ class PendingQueue:
         with self._lock:
             return self._items.pop(pending_id, None)
 
+    def restore(self, item: dict[str, Any]) -> None:
+        """Re-insert a claimed item under its own id (failed-add retry path)."""
+        with self._lock:
+            self._items[item["id"]] = item
+
     def __len__(self) -> int:
         with self._lock:
             return len(self._items)
@@ -613,9 +618,19 @@ def create_vision_service(data_manager: Any, data_dir: str) -> VisionService:
         if stocks is not None and (not isinstance(stocks, int) or not 1 <= stocks <= 3):
             return jsonify({"success": False, "message": "Bad stocksRemaining"}), 400
 
-        if not data_manager.add_game(payload):
+        # Claim before logging: a double tap's second confirm pops None and
+        # gets 409 instead of logging the same match twice.
+        claimed = service.queue.pop(pending_id)
+        if claimed is None:
+            return jsonify({"success": False, "message": "Already confirmed"}), 409
+        try:
+            logged = data_manager.add_game(payload)
+        except Exception:
+            service.queue.restore(claimed)
+            raise
+        if not logged:
+            service.queue.restore(claimed)
             return jsonify({"success": False, "message": "Failed to log game"}), 500
-        service.queue.pop(pending_id)
 
         match_id: str | None = None
         try:
@@ -629,7 +644,7 @@ def create_vision_service(data_manager: Any, data_dir: str) -> VisionService:
                 "type": "confirm",
                 "pendingId": pending_id,
                 "extracted": {
-                    k: item.get(k)
+                    k: claimed.get(k)
                     for k in (
                         "shayneCharacter",
                         "mattCharacter",
@@ -641,7 +656,7 @@ def create_vision_service(data_manager: Any, data_dir: str) -> VisionService:
                     )
                 },
                 "final": payload,
-                "frame": item.get("frameName"),
+                "frame": claimed.get("frameName"),
                 "matchId": match_id,
             }
         )
