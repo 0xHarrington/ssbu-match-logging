@@ -181,6 +181,123 @@ def test_pending_queue_restore_reinserts_under_own_id():
     assert [i["id"] for i in q.list()] == [item["id"]]
 
 
+# --- pending queue persistence ---------------------------------------------
+
+
+def test_pending_queue_survives_reinstantiation(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    q = PendingQueue(path=str(path))
+    item = q.add(
+        {
+            "shayneCharacter": "Donkey Kong",
+            "mattCharacter": "Captain Falcon",
+            "winner": "Matt",
+            "stocksRemaining": 2,
+            "stage": "Battlefield",
+            "confidence": 0.9,
+            "needsReview": [],
+        },
+        "frame.jpg",
+    )
+
+    reloaded = PendingQueue(path=str(path))
+    assert reloaded.get(item["id"]) == item
+    assert [i["id"] for i in reloaded.list()] == [item["id"]]
+
+
+def test_pending_queue_pop_and_restore_rewrite_disk(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    q = PendingQueue(path=str(path))
+    item = q.add({"winner": "Matt"}, "frame.jpg")
+
+    claimed = q.pop(item["id"])
+    assert claimed is not None
+    assert PendingQueue(path=str(path)).list() == []
+
+    q.restore(claimed)
+    reloaded = PendingQueue(path=str(path))
+    assert reloaded.get(item["id"]) == claimed
+    assert len(reloaded) == 1
+
+
+def test_pending_queue_prune_rewrites_file(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    clock = [1000.0]
+    q = PendingQueue(now=lambda: clock[0], path=str(path))
+    q.add({"winner": "Matt"}, None)
+    clock[0] += vision.PENDING_TTL_SECONDS + 1
+
+    assert q.list() == []
+    assert json.loads(path.read_text()) == []
+
+
+def test_pending_queue_stale_item_in_file_not_loaded(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    old = PendingQueue(now=lambda: 1000.0, path=str(path))
+    old.add({"winner": "Matt"}, None)
+
+    fresh = PendingQueue(
+        now=lambda: 1000.0 + vision.PENDING_TTL_SECONDS + 1, path=str(path)
+    )
+    assert fresh.list() == []
+    assert len(fresh) == 0
+
+
+def test_pending_queue_corrupt_file_starts_empty(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    path.write_text("{not json")
+
+    q = PendingQueue(path=str(path))
+    assert q.list() == []
+
+    # The queue keeps working and rewrites the file with valid JSON.
+    item = q.add({"winner": "Matt"}, None)
+    assert json.loads(path.read_text()) == [item]
+
+
+def test_pending_queue_missing_file_starts_empty(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    q = PendingQueue(path=str(path))
+    assert q.list() == []
+    assert not path.exists()
+
+
+def test_pending_queue_deeply_nested_file_starts_empty(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    path.write_text("[" * 20000 + "]" * 20000)
+
+    q = PendingQueue(path=str(path))
+    assert q.list() == []
+
+
+def test_confirm_route_removes_item_from_disk(vision_env, tmp_path: Path):
+    service, client = vision_env
+    service.queue = PendingQueue(path=str(tmp_path / "vision_pending.json"))
+    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
+    post_keyframe(client, mattSide="left")
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    path = tmp_path / "vision_pending.json"
+    assert [i["id"] for i in json.loads(path.read_text())] == [item["id"]]
+
+    res = client.post(
+        f"/api/vision/pending/{item['id']}/confirm",
+        json={
+            "shayneCharacter": item["shayneCharacter"],
+            "mattCharacter": item["mattCharacter"],
+            "winner": item["winner"],
+            "stocksRemaining": item["stocksRemaining"],
+            "stage": item["stage"],
+        },
+    )
+    assert res.status_code == 200
+    assert json.loads(path.read_text()) == []
+
+
+def test_vision_service_queue_wired_to_data_dir(appmod: ModuleType):
+    queue = appmod.vision_service.queue
+    assert queue.path == str(Path(appmod.DATA_DIR) / "vision_pending.json")
+
+
 # --- routes ---------------------------------------------------------------
 
 
@@ -198,9 +315,11 @@ class FakeExtractor:
 
 @pytest.fixture()
 def vision_env(appmod: ModuleType, client):
-    """Fresh vision state per test; extractor restored afterwards."""
+    """Fresh vision state per test; originals restored afterwards."""
     service = appmod.vision_service
     original_extractor = service.extractor
+    original_assembler = service.assembler
+    original_queue = service.queue
     original_budget = service.budget
     service.assembler = MatchAssembler(lambda: KNOWN_CHARACTERS)
     service.queue = PendingQueue()
@@ -210,6 +329,8 @@ def vision_env(appmod: ModuleType, client):
         log_path.unlink()
     yield service, client
     service.extractor = original_extractor
+    service.assembler = original_assembler
+    service.queue = original_queue
     service.budget = original_budget
 
 

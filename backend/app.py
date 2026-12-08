@@ -1149,7 +1149,9 @@ data_manager = GameDataManager(os.path.join(DATA_DIR, "game_results.csv"))
 
 # Auto-logging V0 (plans/010): /api/vision/* keyframe -> extract -> confirm.
 # Module-level so tests can swap vision_service.extractor for a fake.
-vision_service = create_vision_service(data_manager, DATA_DIR)
+vision_service = create_vision_service(
+    data_manager, DATA_DIR, atomic_replace=_atomic_replace
+)
 app.register_blueprint(vision_service.blueprint)
 
 
