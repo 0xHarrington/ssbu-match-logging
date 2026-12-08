@@ -109,5 +109,6 @@ class TestAtomicReplace:
 
 class TestNoBareWritesRemain:
     def test_app_has_no_in_place_csv_writes(self) -> None:
-        source = (Path(__file__).resolve().parents[1] / "app.py").read_text()
-        assert "to_csv(self.csv_path" not in source
+        for module in Path(__file__).resolve().parents[1].glob("*.py"):
+            source = module.read_text()
+            assert "to_csv(self.csv_path" not in source
