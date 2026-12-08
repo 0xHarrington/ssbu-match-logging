@@ -6,8 +6,11 @@ import json
 import logging
 import os
 import shutil
+import stat
+import tempfile
 import threading
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -36,6 +39,49 @@ FRONTEND_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _atomic_replace(path: str, write: Callable[[str], None]) -> None:
+    """Replace *path* atomically: temp file in the same directory, fsync, rename.
+
+    A crash mid-write can only lose the temp file; the target is either the
+    previous file or the fully written new one, never a truncated mix.
+    """
+    directory = os.path.dirname(path) or "."
+    prefix = "." + os.path.basename(path) + "."
+    tmp: str | None = None
+    try:
+        fd, tmp = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=".tmp")
+        os.close(fd)
+        write(tmp)
+        with open(tmp, "rb") as f:
+            os.fsync(f.fileno())
+        if os.path.exists(path):
+            # Keep the target's permission bits; mkstemp's 0600 must never
+            # become the real file's mode.
+            os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+        else:
+            os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        try:
+            dir_fd = os.open(directory, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
+    finally:
+        if tmp is not None and os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def _atomic_write_csv(df: pd.DataFrame, path: str) -> None:
+    """Atomically replace *path* with *df* written as CSV (no index)."""
+    _atomic_replace(path, lambda tmp: df.to_csv(tmp, index=False))
 
 
 class GameDataManager:
@@ -68,7 +114,7 @@ class GameDataManager:
         """Create CSV file with headers if it doesn't exist."""
         if not os.path.exists(self.csv_path):
             logger.info(f"Creating new CSV file at {self.csv_path}")
-            pd.DataFrame(columns=self.columns).to_csv(self.csv_path, index=False)
+            _atomic_write_csv(pd.DataFrame(columns=self.columns), self.csv_path)
 
     def _ensure_characters_file_exists(self):
         """Ensure the characters file exists with default characters."""
@@ -708,7 +754,7 @@ class GameDataManager:
                     df = pd.DataFrame(columns=self.columns)
                 df = pd.concat([df, pd.DataFrame([new_game])], ignore_index=True)
                 columns_to_save = [c for c in self.columns if c in df.columns]
-                df[columns_to_save].to_csv(self.csv_path, index=False)
+                _atomic_write_csv(df[columns_to_save], self.csv_path)
 
             logger.info(f"Successfully logged game: {new_game}")
             return True
@@ -736,7 +782,7 @@ class GameDataManager:
             removed_row = df.loc[last_idx]
 
             df = df.drop(index=last_idx)
-            df.to_csv(self.csv_path, index=False)
+            _atomic_write_csv(df, self.csv_path)
 
         removed: dict[str, Any] = {}
         for key, value in removed_row.items():
@@ -801,7 +847,7 @@ class GameDataManager:
 
                 if changed:
                     columns_to_save = [c for c in self.columns if c in df.columns]
-                    df[columns_to_save].to_csv(self.csv_path, index=False)
+                    _atomic_write_csv(df[columns_to_save], self.csv_path)
                     logger.info(
                         f"Backfill: filled {int(missing_ts.sum())} timestamps, "
                         f"{n_missing_ids} match_ids"
@@ -827,7 +873,7 @@ class GameDataManager:
                 if n_missing:
                     df = self._assign_missing_session_ids(df)
                     columns_to_save = [c for c in self.columns if c in df.columns]
-                    df[columns_to_save].to_csv(self.csv_path, index=False)
+                    _atomic_write_csv(df[columns_to_save], self.csv_path)
                     logger.info(f"Backfill: filled {n_missing} session_ids")
         except Exception as e:
             # Never block startup on the repair pass
@@ -874,7 +920,7 @@ class GameDataManager:
             for col, value in updates.items():
                 df.at[idx, col] = value
             columns_to_save = [c for c in self.columns if c in df.columns]
-            df[columns_to_save].to_csv(self.csv_path, index=False)
+            _atomic_write_csv(df[columns_to_save], self.csv_path)
             after = self._row_to_dict(df.loc[idx])
         return {"before": before, "after": after}
 
@@ -888,7 +934,7 @@ class GameDataManager:
             removed = self._row_to_dict(df.loc[idx])
             df = df.drop(index=idx)
             columns_to_save = [c for c in self.columns if c in df.columns]
-            df[columns_to_save].to_csv(self.csv_path, index=False)
+            _atomic_write_csv(df[columns_to_save], self.csv_path)
         return removed
 
     def get_character_roster(self) -> list:
