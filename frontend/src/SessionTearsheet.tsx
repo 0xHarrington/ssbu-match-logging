@@ -5,6 +5,8 @@ import CharToken from './session/components/CharToken';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
 import { copyImageToClipboard, downloadBlob, renderNodeToPng } from './lib/imageExport';
+import type { Player } from './types';
+import { useViewer } from './viewer';
 
 interface CharacterUsage {
   [character: string]: number;
@@ -91,6 +93,15 @@ const HEX = {
   yellow: '#d79921',
 };
 
+// Home/away lookups over the fixed-name payloads: order follows the viewer
+// (home first), colors follow the player.
+const KEY = { Shayne: 'shayne', Matt: 'matt' } as const satisfies Record<Player, string>;
+const WIN_KEY = { Shayne: 'shayne_wins', Matt: 'matt_wins' } as const satisfies Record<Player, string>;
+const RATE_KEY = { Shayne: 'shayne_win_rate', Matt: 'matt_win_rate' } as const satisfies Record<Player, string>;
+const CHAR_KEY = { Shayne: 'shayne_character', Matt: 'matt_character' } as const satisfies Record<Player, string>;
+const CHARS_KEY = { Shayne: 'shayne_characters', Matt: 'matt_characters' } as const satisfies Record<Player, string>;
+const GLOW: Record<Player, string> = { Shayne: 'rgba(254,128,25,0.14)', Matt: 'rgba(184,187,38,0.14)' };
+
 function topCharacter(usage: CharacterUsage): string {
   let best = '';
   let bestN = -1;
@@ -104,6 +115,7 @@ function topCharacter(usage: CharacterUsage): string {
 }
 
 function SessionTearsheet() {
+  const { home, away } = useViewer();
   const [searchParams] = useSearchParams();
   const sessionId = searchParams.get('session_id');
 
@@ -237,8 +249,10 @@ function SessionTearsheet() {
   const streak = headToHead.streaks.current_streak;
   const last10 = headToHead.recent_form.last_10;
   const last10Total = last10.total_games || 1;
-  const topShayne = topCharacter(stats.shayne_characters);
-  const topMatt = topCharacter(stats.matt_characters);
+  const hc = HEX[KEY[home]];
+  const ac = HEX[KEY[away]];
+  const topHome = topCharacter(stats[CHARS_KEY[home]]);
+  const topAway = topCharacter(stats[CHARS_KEY[away]]);
 
   const mono = "'IBM Plex Mono', monospace";
   const display = "'Space Grotesk', sans-serif";
@@ -255,7 +269,7 @@ function SessionTearsheet() {
         <button onClick={copyToClipboard} disabled={generating} style={toolBtn(HEX.blue, '#1b1817')}>
           <span style={{ fontSize: 14 }}>⎘</span>{generating ? 'Generating…' : 'Copy to clipboard'}
         </button>
-        <button onClick={generatePNG} disabled={generating} style={toolBtn(HEX.shayne, '#1b1817')}>
+        <button onClick={generatePNG} disabled={generating} style={toolBtn(hc, '#1b1817')}>
           <span style={{ fontSize: 14 }}>↓</span>{generating ? 'Generating…' : 'Download PNG'}
         </button>
         {notice && (
@@ -272,21 +286,21 @@ function SessionTearsheet() {
       {/* the tearsheet card (800px export frame) */}
       <div ref={tearsheetRef} style={{ width: 800, maxWidth: '100%', position: 'relative', overflow: 'hidden', background: HEX.card, border: `1px solid ${HEX.line2}`, borderRadius: 22, boxShadow: '0 30px 70px -25px rgba(0,0,0,0.7)' }}>
         <div style={{ height: 5, display: 'flex' }}>
-          <div style={{ flex: 1, background: HEX.shayne }} />
-          <div style={{ flex: 1, background: HEX.matt }} />
+          <div style={{ flex: 1, background: hc }} />
+          <div style={{ flex: 1, background: ac }} />
         </div>
         <div style={{ padding: '38px 40px' }}>
           {/* header lockup */}
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 20, paddingBottom: 24, borderBottom: `1px solid ${HEX.line}` }}>
             <div>
-              <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: 3, color: HEX.shayne, textTransform: 'uppercase' }}>Session Tearsheet</div>
+              <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: 3, color: hc, textTransform: 'uppercase' }}>Session Tearsheet</div>
               <div style={{ fontSize: 30, fontWeight: 700, color: HEX.fgLight, letterSpacing: '-0.5px', marginTop: 8, fontFamily: display }}>Session Recap</div>
               <div style={{ fontFamily: mono, fontSize: 12, color: HEX.dim, marginTop: 4 }}>{sessionDateDisplay} · {stats.total_games} games</div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <CharToken character={topShayne} player="Shayne" size={44} radius={12} />
+              <CharToken character={topHome} player={home} size={44} radius={12} />
               <span style={{ fontFamily: mono, fontSize: 13, color: HEX.faint }}>vs</span>
-              <CharToken character={topMatt} player="Matt" size={44} radius={12} />
+              <CharToken character={topAway} player={away} size={44} radius={12} />
             </div>
           </div>
 
@@ -297,7 +311,7 @@ function SessionTearsheet() {
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: 10, color: HEX.dim, fontFamily: mono, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>All-time record</div>
                 <div style={{ fontFamily: mono, fontSize: 24, fontWeight: 700 }}>
-                  <span style={{ color: HEX.shayne }}>{lifetimeStats.shayne_wins}</span><span style={{ color: HEX.bl }}>–</span><span style={{ color: HEX.matt }}>{lifetimeStats.matt_wins}</span>
+                  <span style={{ color: hc }}>{lifetimeStats[WIN_KEY[home]]}</span><span style={{ color: HEX.bl }}>–</span><span style={{ color: ac }}>{lifetimeStats[WIN_KEY[away]]}</span>
                 </div>
                 <div style={{ fontSize: 10, color: HEX.faint, fontFamily: mono, marginTop: 3 }}>{lifetimeStats.total_games.toLocaleString()} games</div>
               </div>
@@ -305,16 +319,16 @@ function SessionTearsheet() {
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: 10, color: HEX.dim, fontFamily: mono, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Win rates</div>
                 <div style={{ display: 'flex', gap: 18, justifyContent: 'center' }}>
-                  <div><div style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: HEX.shayne }}>{lifetimeStats.shayne_win_rate.toFixed(1)}%</div><div style={{ fontSize: 10, color: HEX.dim }}>Shayne</div></div>
-                  <div><div style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: HEX.matt }}>{lifetimeStats.matt_win_rate.toFixed(1)}%</div><div style={{ fontSize: 10, color: HEX.dim }}>Matt</div></div>
+                  <div><div style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: hc }}>{lifetimeStats[RATE_KEY[home]].toFixed(1)}%</div><div style={{ fontSize: 10, color: HEX.dim }}>{home}</div></div>
+                  <div><div style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: ac }}>{lifetimeStats[RATE_KEY[away]].toFixed(1)}%</div><div style={{ fontSize: 10, color: HEX.dim }}>{away}</div></div>
                 </div>
               </div>
               <div style={{ width: 1, height: 44, background: HEX.line }} />
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: 10, color: HEX.dim, fontFamily: mono, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Dominance wins</div>
                 <div style={{ display: 'flex', gap: 18, justifyContent: 'center' }}>
-                  <div><div style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: HEX.fgLight }}>{advancedMetrics.dominance_factor.shayne.three_stock_wins}<span style={{ color: HEX.faint, fontSize: 12 }}>|</span>{advancedMetrics.dominance_factor.matt.three_stock_wins}</div><div style={{ fontSize: 10, color: HEX.dim }}>3-stock</div></div>
-                  <div><div style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: HEX.fgLight }}>{advancedMetrics.two_stock_wins.shayne.two_stock_wins}<span style={{ color: HEX.faint, fontSize: 12 }}>|</span>{advancedMetrics.two_stock_wins.matt.two_stock_wins}</div><div style={{ fontSize: 10, color: HEX.dim }}>2-stock</div></div>
+                  <div><div style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: HEX.fgLight }}>{advancedMetrics.dominance_factor[KEY[home]].three_stock_wins}<span style={{ color: HEX.faint, fontSize: 12 }}>|</span>{advancedMetrics.dominance_factor[KEY[away]].three_stock_wins}</div><div style={{ fontSize: 10, color: HEX.dim }}>3-stock</div></div>
+                  <div><div style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: HEX.fgLight }}>{advancedMetrics.two_stock_wins[KEY[home]].two_stock_wins}<span style={{ color: HEX.faint, fontSize: 12 }}>|</span>{advancedMetrics.two_stock_wins[KEY[away]].two_stock_wins}</div><div style={{ fontSize: 10, color: HEX.dim }}>2-stock</div></div>
                 </div>
               </div>
             </div>
@@ -330,14 +344,14 @@ function SessionTearsheet() {
           {/* session score + quick stats */}
           <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: 16, marginBottom: 22 }}>
             <div style={{ position: 'relative', overflow: 'hidden', borderRadius: 18, border: `1px solid ${HEX.line2}`, background: 'linear-gradient(135deg,#221f1e,#1a1716)', padding: 24, textAlign: 'center' }}>
-              <div style={{ position: 'absolute', top: '-40%', left: '-10%', width: '50%', height: '180%', background: 'radial-gradient(circle,rgba(254,128,25,0.14),transparent 62%)' }} />
-              <div style={{ position: 'absolute', top: '-40%', right: '-10%', width: '50%', height: '180%', background: 'radial-gradient(circle,rgba(184,187,38,0.14),transparent 62%)' }} />
+              <div style={{ position: 'absolute', top: '-40%', left: '-10%', width: '50%', height: '180%', background: `radial-gradient(circle,${GLOW[home]},transparent 62%)` }} />
+              <div style={{ position: 'absolute', top: '-40%', right: '-10%', width: '50%', height: '180%', background: `radial-gradient(circle,${GLOW[away]},transparent 62%)` }} />
               <div style={{ position: 'relative' }}>
                 <div style={{ fontFamily: mono, fontSize: 10, letterSpacing: 2, color: HEX.dim, textTransform: 'uppercase', marginBottom: 12 }}>Session score</div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 28 }}>
-                  <div><div style={{ fontFamily: mono, fontSize: 56, fontWeight: 700, color: HEX.shayne, lineHeight: 1 }}>{stats.shayne_wins}</div><div style={{ fontSize: 12, color: HEX.shayne, fontWeight: 600, marginTop: 6 }}>Shayne</div></div>
+                  <div><div style={{ fontFamily: mono, fontSize: 56, fontWeight: 700, color: hc, lineHeight: 1 }}>{stats[WIN_KEY[home]]}</div><div style={{ fontSize: 12, color: hc, fontWeight: 600, marginTop: 6 }}>{home}</div></div>
                   <div style={{ fontFamily: mono, fontSize: 30, color: HEX.bl }}>–</div>
-                  <div><div style={{ fontFamily: mono, fontSize: 56, fontWeight: 700, color: HEX.matt, lineHeight: 1 }}>{stats.matt_wins}</div><div style={{ fontSize: 12, color: HEX.matt, fontWeight: 600, marginTop: 6 }}>Matt</div></div>
+                  <div><div style={{ fontFamily: mono, fontSize: 56, fontWeight: 700, color: ac, lineHeight: 1 }}>{stats[WIN_KEY[away]]}</div><div style={{ fontSize: 12, color: ac, fontWeight: 600, marginTop: 6 }}>{away}</div></div>
                 </div>
               </div>
             </div>
@@ -349,12 +363,12 @@ function SessionTearsheet() {
               <div style={{ flex: 1, background: HEX.panel, border: `1px solid ${HEX.line}`, borderRadius: 14, padding: 16 }}>
                 <div style={{ fontFamily: mono, fontSize: 10, color: HEX.dim, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>Last 10 games</div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <span style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: HEX.shayne }}>{last10.shayne_wins}</span>
-                  <span style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: HEX.matt }}>{last10.matt_wins}</span>
+                  <span style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: hc }}>{last10[WIN_KEY[home]]}</span>
+                  <span style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, color: ac }}>{last10[WIN_KEY[away]]}</span>
                 </div>
                 <div style={{ display: 'flex', height: 6, borderRadius: 3, overflow: 'hidden' }}>
-                  <div style={{ width: `${(last10.shayne_wins / last10Total) * 100}%`, background: HEX.shayne }} />
-                  <div style={{ width: `${(last10.matt_wins / last10Total) * 100}%`, background: HEX.matt }} />
+                  <div style={{ width: `${(last10[WIN_KEY[home]] / last10Total) * 100}%`, background: hc }} />
+                  <div style={{ width: `${(last10[WIN_KEY[away]] / last10Total) * 100}%`, background: ac }} />
                 </div>
               </div>
             </div>
@@ -369,16 +383,16 @@ function SessionTearsheet() {
                   <div key={idx} style={{ background: HEX.panel, border: `1px solid ${HEX.line}`, borderRadius: 10, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <div>
                       <div style={{ fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ color: HEX.shayne }}><CharacterDisplay character={m.shayne_character} /></span>
+                        <span style={{ color: hc }}><CharacterDisplay character={m[CHAR_KEY[home]]} /></span>
                         <span style={{ color: HEX.faint, fontSize: 12 }}>vs</span>
-                        <span style={{ color: HEX.matt }}><CharacterDisplay character={m.matt_character} /></span>
+                        <span style={{ color: ac }}><CharacterDisplay character={m[CHAR_KEY[away]]} /></span>
                       </div>
                       <div style={{ fontFamily: mono, fontSize: 10, color: HEX.dim, marginTop: 2 }}>{m.total_games} {m.total_games === 1 ? 'game' : 'games'}</div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                      <span style={{ fontFamily: mono, fontSize: 20, fontWeight: 700, color: HEX.shayne }}>{m.shayne_wins}</span>
+                      <span style={{ fontFamily: mono, fontSize: 20, fontWeight: 700, color: hc }}>{m[WIN_KEY[home]]}</span>
                       <span style={{ fontFamily: mono, fontSize: 14, color: HEX.bl }}>–</span>
-                      <span style={{ fontFamily: mono, fontSize: 20, fontWeight: 700, color: HEX.matt }}>{m.matt_wins}</span>
+                      <span style={{ fontFamily: mono, fontSize: 20, fontWeight: 700, color: ac }}>{m[WIN_KEY[away]]}</span>
                     </div>
                   </div>
                 ))}
@@ -389,7 +403,7 @@ function SessionTearsheet() {
           {/* character usage */}
           {(Object.keys(stats.shayne_characters).length > 0 || Object.keys(stats.matt_characters).length > 0) && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 22 }}>
-              {([['Shayne', stats.shayne_characters, HEX.shayne], ['Matt', stats.matt_characters, HEX.matt]] as const).map(([name, usage, color]) => (
+              {([[home, stats[CHARS_KEY[home]], hc], [away, stats[CHARS_KEY[away]], ac]] as const).map(([name, usage, color]) => (
                 <div key={name} style={{ background: HEX.panel, border: `1px solid ${HEX.line}`, borderRadius: 14, padding: 18 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color, marginBottom: 12 }}>{name} played</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -433,9 +447,9 @@ function SessionTearsheet() {
                     <div key={idx} style={{ background: HEX.panel, border: `1px solid ${HEX.line}`, borderLeft: `4px solid ${accent}`, borderRadius: 10, padding: '11px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{ color: HEX.shayne }}><CharacterDisplay character={game.shayne_character} /></span>
+                          <span style={{ color: hc }}><CharacterDisplay character={game[CHAR_KEY[home]]} /></span>
                           <span style={{ color: HEX.faint, fontSize: 11 }}>vs</span>
-                          <span style={{ color: HEX.matt }}><CharacterDisplay character={game.matt_character} /></span>
+                          <span style={{ color: ac }}><CharacterDisplay character={game[CHAR_KEY[away]]} /></span>
                         </div>
                         <div style={{ fontFamily: mono, fontSize: 10, color: HEX.dim, marginTop: 2 }}>{formatTime(game.datetime)} · {game.stage}</div>
                       </div>
@@ -456,7 +470,7 @@ function SessionTearsheet() {
 
           {/* footer */}
           <div style={{ marginTop: 26, paddingTop: 18, borderTop: `1px solid ${HEX.line}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 16, fontWeight: 700, color: HEX.fgLight, fontFamily: display }}>Smash<span style={{ color: HEX.shayne }}>Log</span></span>
+            <span style={{ fontSize: 16, fontWeight: 700, color: HEX.fgLight, fontFamily: display }}>Smash<span style={{ color: hc }}>Log</span></span>
             <span style={{ fontFamily: mono, fontSize: 11, color: HEX.faint }}>Smash Match Logger</span>
           </div>
         </div>

@@ -7,6 +7,8 @@ import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
 import { PageColumn, SectionTitle, Card, GlowPanel } from './components/ui';
 import { sessionDisplayName, formatDuration, matchTime, stocksLabel } from './session/format';
+import type { Player } from './types';
+import { useViewer } from './viewer';
 
 interface SessionStats {
   success: boolean;
@@ -40,7 +42,16 @@ interface SessionMatchesResponse {
   message?: string;
 }
 
+// Home/away lookups over the fixed-name payloads: order follows the viewer
+// (home first), colors follow the player.
+const WIN_KEY = { Shayne: 'shayne_wins', Matt: 'matt_wins' } as const satisfies Record<Player, string>;
+const CHAR_KEY = { Shayne: 'shayne_character', Matt: 'matt_character' } as const satisfies Record<Player, string>;
+const CHARS_KEY = { Shayne: 'shayne_characters', Matt: 'matt_characters' } as const satisfies Record<Player, string>;
+const CSS_COLOR: Record<Player, string> = { Shayne: 'var(--shayne)', Matt: 'var(--matt)' };
+const DITHER = { Shayne: 'orange', Matt: 'green' } as const satisfies Record<Player, string>;
+
 function SessionDetail() {
+  const { home, away } = useViewer();
   const { session_id } = useParams<{ session_id: string }>();
   const [stats, setStats] = useState<SessionStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -101,12 +112,9 @@ function SessionDetail() {
     fetchSessionStats();
   };
 
-  // Mini donut chart rows (Shayne vs Matt win split)
+  // Mini donut chart rows (home vs away win split)
   const winSplitData: WinSplitRow[] = stats
-    ? [
-        { player: 'Shayne', wins: stats.shayne_wins },
-        { player: 'Matt', wins: stats.matt_wins },
-      ]
+    ? [home, away].map((p) => ({ player: p, wins: stats[WIN_KEY[p]] }))
     : [];
 
   const formatTimeOfDay = (dateStr: string) => {
@@ -194,17 +202,17 @@ function SessionDetail() {
             </div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 20 }}>
               <div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 56, fontWeight: 700, color: 'var(--shayne)', lineHeight: 1 }}>
-                  {stats.shayne_wins}
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 56, fontWeight: 700, color: CSS_COLOR[home], lineHeight: 1 }}>
+                  {stats[WIN_KEY[home]]}
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--gray)', marginTop: 4 }}>Shayne</div>
+                <div style={{ fontSize: 13, color: 'var(--gray)', marginTop: 4 }}>{home}</div>
               </div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: 36, color: 'var(--border-light)' }}>–</div>
               <div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 56, fontWeight: 700, color: 'var(--matt)', lineHeight: 1 }}>
-                  {stats.matt_wins}
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 56, fontWeight: 700, color: CSS_COLOR[away], lineHeight: 1 }}>
+                  {stats[WIN_KEY[away]]}
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--gray)', marginTop: 4 }}>Matt</div>
+                <div style={{ fontSize: 13, color: 'var(--gray)', marginTop: 4 }}>{away}</div>
               </div>
             </div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--gray)', marginTop: 14 }}>
@@ -215,8 +223,8 @@ function SessionDetail() {
             <PieChart
               data={winSplitData}
               config={{
-                Shayne: { label: 'Shayne', color: 'orange' },
-                Matt: { label: 'Matt', color: 'green' },
+                [home]: { label: home, color: DITHER[home] },
+                [away]: { label: away, color: DITHER[away] },
               }}
               dataKey="wins"
               nameKey="player"
@@ -250,21 +258,21 @@ function SessionDetail() {
               >
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 15, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span style={{ color: 'var(--shayne)' }}>{matchup.shayne_character}</span>
+                    <span style={{ color: CSS_COLOR[home] }}>{matchup[CHAR_KEY[home]]}</span>
                     <span style={{ color: 'var(--faint)', fontSize: 13 }}>vs</span>
-                    <span style={{ color: 'var(--matt)' }}>{matchup.matt_character}</span>
+                    <span style={{ color: CSS_COLOR[away] }}>{matchup[CHAR_KEY[away]]}</span>
                   </div>
                   <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', marginTop: 3 }}>
                     {matchup.total_games} games
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: 'var(--shayne)' }}>
-                    {matchup.shayne_wins}
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: CSS_COLOR[home] }}>
+                    {matchup[WIN_KEY[home]]}
                   </span>
                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: 16, color: 'var(--border-light)' }}>–</span>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: 'var(--matt)' }}>
-                    {matchup.matt_wins}
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: CSS_COLOR[away] }}>
+                    {matchup[WIN_KEY[away]]}
                   </span>
                 </div>
               </div>
@@ -278,10 +286,7 @@ function SessionDetail() {
         <div>
           <SectionTitle>Character usage</SectionTitle>
           <div className="char-usage-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-            {([
-              ['Shayne', stats.shayne_characters, 'var(--shayne)'] as const,
-              ['Matt', stats.matt_characters, 'var(--matt)'] as const,
-            ]).map(([name, chars, color]) => (
+            {[home, away].map((name) => [name, stats[CHARS_KEY[name]], CSS_COLOR[name]] as const).map(([name, chars, color]) => (
               <div
                 key={name}
                 style={{
@@ -379,8 +384,7 @@ function SessionDetail() {
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--gray)', padding: 8 }}>No matches found for this session.</div>
           )}
           {!matchesLoading && !matchesError && matches.map((match) => {
-            const isShayneWin = match.winner === 'Shayne';
-            const winColor = isShayneWin ? 'var(--shayne)' : 'var(--matt)';
+            const winColor = match.winner === 'Shayne' ? CSS_COLOR.Shayne : CSS_COLOR.Matt;
             return (
               <div
                 key={match.match_id}
@@ -397,9 +401,9 @@ function SessionDetail() {
                   {matchTime(match.datetime)}
                 </span>
                 <span style={{ flex: 1, minWidth: 160, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span style={{ color: 'var(--shayne)' }}>{match.shayne_character}</span>
+                  <span style={{ color: CSS_COLOR[home] }}>{match[CHAR_KEY[home]]}</span>
                   <span style={{ color: 'var(--faint)', fontSize: 11 }}>vs</span>
-                  <span style={{ color: 'var(--matt)' }}>{match.matt_character}</span>
+                  <span style={{ color: CSS_COLOR[away] }}>{match[CHAR_KEY[away]]}</span>
                 </span>
                 <span
                   style={{

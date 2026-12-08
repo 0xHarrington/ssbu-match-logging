@@ -4,6 +4,8 @@ import CharacterDisplay from './components/CharacterDisplay';
 import { PerformanceHeatmap } from './components/PerformanceHeatmap';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
+import type { Player } from './types';
+import { useViewer } from './viewer';
 import {
   BarChart,
   Bar,
@@ -89,10 +91,17 @@ const matchupChartConfig: ChartConfig = {
   winRate: { label: 'Win Rate %', color: 'blue' },
 };
 
-const playerComparisonConfig: ChartConfig = {
-  shayne: { label: 'Shayne', color: 'orange' },
-  matt: { label: 'Matt', color: 'green' },
-};
+// Home/away lookups over the fixed-name payload: order follows the viewer
+// (home first), colors follow the player.
+const STATS_KEY = { Shayne: 'shayne_stats', Matt: 'matt_stats' } as const satisfies Record<Player, string>;
+const SERIES_KEY = { Shayne: 'shayne', Matt: 'matt' } as const satisfies Record<Player, string>;
+const DITHER = { Shayne: 'orange', Matt: 'green' } as const satisfies Record<Player, string>;
+const PLAYER_HEX: Record<Player, string> = { Shayne: '#fe8019', Matt: '#b8bb26' };
+
+const playerComparisonConfig = (home: Player, away: Player): ChartConfig => ({
+  [SERIES_KEY[home]]: { label: home, color: DITHER[home] },
+  [SERIES_KEY[away]]: { label: away, color: DITHER[away] },
+});
 
 const timelineChartConfig: ChartConfig = {
   games: { label: 'Games', color: 'aqua' },
@@ -100,6 +109,7 @@ const timelineChartConfig: ChartConfig = {
 };
 
 const CharacterDetail: React.FC = () => {
+  const { home, away } = useViewer();
   const { character } = useParams<{ character: string }>();
   const [data, setData] = useState<CharacterStatsData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -369,13 +379,13 @@ const CharacterDetail: React.FC = () => {
         <div className="card" style={{ padding: '1rem' }}>
           <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem', color: '#fbf1c7' }}>📊 Player Comparison</h3>
           <div style={{ height: '220px', width: '100%' }}>
-            <BarChart data={playerComparisonData} config={playerComparisonConfig}>
+            <BarChart data={playerComparisonData} config={playerComparisonConfig(home, away)}>
               <XAxis dataKey="metric" />
               <YAxis />
               <Legend isClickable />
               <Tooltip labelKey="metric" />
-              <Bar dataKey="shayne" variant="gradient" />
-              <Bar dataKey="matt" variant="gradient" />
+              <Bar dataKey={SERIES_KEY[home]} variant="gradient" />
+              <Bar dataKey={SERIES_KEY[away]} variant="gradient" />
             </BarChart>
           </div>
         </div>
@@ -435,156 +445,70 @@ const CharacterDetail: React.FC = () => {
         <div className="card" style={{ padding: '1rem' }}>
           <h2 style={{ fontSize: '1.1rem', marginBottom: '0.75rem' }}>👥 Player Performance</h2>
           
-          {/* Shayne Stats */}
-          <div style={{
-            background: '#32302f',
-            borderRadius: '8px',
-            padding: '0.75rem',
-            marginBottom: '0.5rem',
-            border: '2px solid #fe8019'
-          }}>
-            <div style={{ 
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '0.5rem'
-            }}>
-              <h3 style={{ 
-                color: '#fe8019', 
-                fontSize: '0.85rem',
-                fontWeight: 'bold',
-                textTransform: 'uppercase',
-                letterSpacing: '0.5px',
-                margin: 0
-              }}>
-                Shayne
-              </h3>
-              <div style={{ 
-                fontSize: '1.5rem', 
-                fontWeight: 'bold', 
-                color: data.shayne_stats.win_rate >= 50 ? '#b8bb26' : '#fb4934'
-              }}>
-                {Math.round(data.shayne_stats.win_rate)}%
-              </div>
-            </div>
-            <div style={{ 
-              display: 'grid',
-              gridTemplateColumns: 'repeat(4, 1fr)',
-              gap: '0.5rem',
-              fontSize: '0.75rem'
-            }}>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#ebdbb2' }}>
-                  {data.shayne_stats.games}
+          {[home, away].map((player, i) => {
+            const ps = data[STATS_KEY[player]];
+            const losses = ps.games - ps.wins;
+            const diff = ps.wins - losses;
+            return (
+              <div
+                key={player}
+                style={{
+                  background: '#32302f',
+                  borderRadius: '8px',
+                  padding: '0.75rem',
+                  marginBottom: i === 0 ? '0.5rem' : undefined,
+                  border: `2px solid ${PLAYER_HEX[player]}`,
+                }}
+              >
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: '0.5rem'
+                }}>
+                  <h3 style={{
+                    color: PLAYER_HEX[player],
+                    fontSize: '0.85rem',
+                    fontWeight: 'bold',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.5px',
+                    margin: 0
+                  }}>
+                    {player}
+                  </h3>
+                  <div style={{
+                    fontSize: '1.5rem',
+                    fontWeight: 'bold',
+                    color: ps.win_rate >= 50 ? '#b8bb26' : '#fb4934'
+                  }}>
+                    {Math.round(ps.win_rate)}%
+                  </div>
                 </div>
-                <div style={{ fontSize: '0.6rem', color: '#a89984', textTransform: 'uppercase' }}>
-                  Games
-                </div>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#b8bb26' }}>
-                  {data.shayne_stats.wins}
-                </div>
-                <div style={{ fontSize: '0.6rem', color: '#a89984', textTransform: 'uppercase' }}>
-                  Wins
-                </div>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#fb4934' }}>
-                  {data.shayne_stats.games - data.shayne_stats.wins}
-                </div>
-                <div style={{ fontSize: '0.6rem', color: '#a89984', textTransform: 'uppercase' }}>
-                  Losses
-                </div>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#83a598' }}>
-                  {(() => {
-                    const diff = data.shayne_stats.wins - (data.shayne_stats.games - data.shayne_stats.wins);
-                    return diff > 0 ? `+${diff}` : diff;
-                  })()}
-                </div>
-                <div style={{ fontSize: '0.6rem', color: '#a89984', textTransform: 'uppercase' }}>
-                  Diff
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(4, 1fr)',
+                  gap: '0.5rem',
+                  fontSize: '0.75rem'
+                }}>
+                  {([
+                    ['Games', ps.games, '#ebdbb2'],
+                    ['Wins', ps.wins, '#b8bb26'],
+                    ['Losses', losses, '#fb4934'],
+                    ['Diff', diff > 0 ? `+${diff}` : diff, '#83a598'],
+                  ] as const).map(([label, value, color]) => (
+                    <div key={label} style={{ textAlign: 'center' }}>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color }}>
+                        {value}
+                      </div>
+                      <div style={{ fontSize: '0.6rem', color: '#a89984', textTransform: 'uppercase' }}>
+                        {label}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            </div>
-          </div>
-
-          {/* Matt Stats */}
-          <div style={{
-            background: '#32302f',
-            borderRadius: '8px',
-            padding: '0.75rem',
-            border: '2px solid #b8bb26'
-          }}>
-            <div style={{ 
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '0.5rem'
-            }}>
-              <h3 style={{ 
-                color: '#b8bb26', 
-                fontSize: '0.85rem',
-                fontWeight: 'bold',
-                textTransform: 'uppercase',
-                letterSpacing: '0.5px',
-                margin: 0
-              }}>
-                Matt
-              </h3>
-              <div style={{ 
-                fontSize: '1.5rem', 
-                fontWeight: 'bold', 
-                color: data.matt_stats.win_rate >= 50 ? '#b8bb26' : '#fb4934'
-              }}>
-                {Math.round(data.matt_stats.win_rate)}%
-              </div>
-            </div>
-            <div style={{ 
-              display: 'grid',
-              gridTemplateColumns: 'repeat(4, 1fr)',
-              gap: '0.5rem',
-              fontSize: '0.75rem'
-            }}>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#ebdbb2' }}>
-                  {data.matt_stats.games}
-                </div>
-                <div style={{ fontSize: '0.6rem', color: '#a89984', textTransform: 'uppercase' }}>
-                  Games
-                </div>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#b8bb26' }}>
-                  {data.matt_stats.wins}
-                </div>
-                <div style={{ fontSize: '0.6rem', color: '#a89984', textTransform: 'uppercase' }}>
-                  Wins
-                </div>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#fb4934' }}>
-                  {data.matt_stats.games - data.matt_stats.wins}
-                </div>
-                <div style={{ fontSize: '0.6rem', color: '#a89984', textTransform: 'uppercase' }}>
-                  Losses
-                </div>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#83a598' }}>
-                  {(() => {
-                    const diff = data.matt_stats.wins - (data.matt_stats.games - data.matt_stats.wins);
-                    return diff > 0 ? `+${diff}` : diff;
-                  })()}
-                </div>
-                <div style={{ fontSize: '0.6rem', color: '#a89984', textTransform: 'uppercase' }}>
-                  Diff
-                </div>
-              </div>
-            </div>
-          </div>
+            );
+          })}
         </div>
 
         {/* Stage Performance Card */}
