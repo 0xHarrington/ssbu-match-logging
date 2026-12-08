@@ -698,11 +698,17 @@ class GameDataManager:
             # Log the processed game data
             logger.info(f"Processed game data: {new_game}")
 
-            # Load-append-save under the write lock so concurrent logs can't drop rows
+            # Read-append-write the RAW CSV under the write lock so rows that
+            # _load_data would drop (e.g. a missing character) survive and
+            # only the canonical columns are written
             with self._write_lock:
-                df = self._load_data()
+                try:
+                    df = pd.read_csv(self.csv_path, dtype={"match_id": "string"})
+                except pd.errors.EmptyDataError:
+                    df = pd.DataFrame(columns=self.columns)
                 df = pd.concat([df, pd.DataFrame([new_game])], ignore_index=True)
-                df.to_csv(self.csv_path, index=False)
+                columns_to_save = [c for c in self.columns if c in df.columns]
+                df[columns_to_save].to_csv(self.csv_path, index=False)
 
             logger.info(f"Successfully logged game: {new_game}")
             return True
