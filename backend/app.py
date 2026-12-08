@@ -1625,7 +1625,7 @@ def api_list_matches() -> Any:
     try:
         session_id = request.args.get("session_id")
         try:
-            limit = min(int(request.args.get("limit", 50)), 200)
+            limit = max(min(int(request.args.get("limit", 50)), 200), 1)
             offset = max(int(request.args.get("offset", 0)), 0)
         except ValueError:
             return jsonify({"error": "limit and offset must be integers"}), 400
