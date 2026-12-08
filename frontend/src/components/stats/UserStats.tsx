@@ -158,7 +158,11 @@ function buildSimulatedHeatmapCells(seed: number): DitherHeatmapCell[] {
 }
 
 export const UserStats: React.FC = () => {
-  const { username = '' } = useParams<{ username: string }>();
+  const { username: rawUsername = '' } = useParams<{ username: string }>();
+  // The API resolves any casing; canonicalize here too so colors and the
+  // heading match (login names are lowercase: /users/matt).
+  const lowered = rawUsername.trim().toLowerCase();
+  const username = lowered === 'shayne' ? 'Shayne' : lowered === 'matt' ? 'Matt' : rawUsername;
   const [stats, setStats] = useState<UserStatsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -274,6 +278,7 @@ export const UserStats: React.FC = () => {
 
   // Chart data — dither-kit rows
   const playerColor: DitherColor = username === 'Shayne' ? 'orange' : 'green';
+  const playerHex = username === 'Shayne' ? '#fe8019' : '#b8bb26';
 
   const timelineRows: TimelineRow[] =
     timelineData && !usingSimulatedTimeline
@@ -548,7 +553,7 @@ export const UserStats: React.FC = () => {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem' }}>
                   <span style={{ color: '#a89984' }}>WR:</span>
-                  <span style={{ color: username === 'Shayne' ? '#fe8019' : '#b8bb26', fontWeight: 'bold' }}>
+                  <span style={{ color: playerHex, fontWeight: 'bold' }}>
                     {stat.winRate.toFixed(1)}%
                   </span>
                 </div>

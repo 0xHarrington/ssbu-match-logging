@@ -5,6 +5,8 @@ import { LoadingState, ErrorState } from './components/Feedback';
 import { PageColumn, PageHeader, SectionTitle, Card, StatTile } from './components/ui';
 import { SplitBar } from './session/components/bars';
 import { formatDuration, sessionDisplayName } from './session/format';
+import type { Player } from './types';
+import { useViewer } from './viewer';
 
 interface Session {
   session_id: string;
@@ -32,7 +34,15 @@ interface ActivityChartRow {
   matt_wins: number;
 }
 
+// Home/away lookups over the fixed-name session payloads. Colors and bar
+// styles follow the player; order follows the viewer (home first).
+const WIN_KEY = { Shayne: 'shayne_wins', Matt: 'matt_wins' } as const satisfies Record<Player, string>;
+const DITHER = { Shayne: 'orange', Matt: 'green' } as const satisfies Record<Player, string>;
+const BAR_VARIANT = { Shayne: 'hatched', Matt: 'gradient' } as const satisfies Record<Player, string>;
+const CSS_COLOR: Record<Player, string> = { Shayne: 'var(--shayne)', Matt: 'var(--matt)' };
+
 function SessionHistory() {
+  const { home, away } = useViewer();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -149,13 +159,13 @@ function SessionHistory() {
       {/* activity over time */}
       {timelineData.length > 0 && (
         <Card>
-          <SectionTitle hint="Shayne / Matt">Session activity over time</SectionTitle>
+          <SectionTitle hint={`${home} / ${away}`}>Session activity over time</SectionTitle>
           <div style={{ height: 260, width: '100%' }}>
             <BarChart
               data={activityChartData}
               config={{
-                shayne_wins: { label: 'Shayne wins', color: 'orange' },
-                matt_wins: { label: 'Matt wins', color: 'green' },
+                [WIN_KEY[home]]: { label: `${home} wins`, color: DITHER[home] },
+                [WIN_KEY[away]]: { label: `${away} wins`, color: DITHER[away] },
               }}
               stackType="stacked"
             >
@@ -163,8 +173,8 @@ function SessionHistory() {
               <YAxis />
               <Legend isClickable />
               <Tooltip labelKey="date" />
-              <Bar dataKey="shayne_wins" variant="hatched" />
-              <Bar dataKey="matt_wins" variant="gradient" />
+              <Bar dataKey={WIN_KEY[home]} variant={BAR_VARIANT[home]} />
+              <Bar dataKey={WIN_KEY[away]} variant={BAR_VARIANT[away]} />
             </BarChart>
           </div>
         </Card>
@@ -271,11 +281,11 @@ function SessionHistory() {
 
               {/* score */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--shayne)' }}>
-                  Shayne {session.shayne_wins}
+                <span style={{ fontSize: 14, fontWeight: 700, color: CSS_COLOR[home] }}>
+                  {home} {session[WIN_KEY[home]]}
                 </span>
-                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--matt)' }}>
-                  {session.matt_wins} Matt
+                <span style={{ fontSize: 14, fontWeight: 700, color: CSS_COLOR[away] }}>
+                  {session[WIN_KEY[away]]} {away}
                 </span>
               </div>
 
