@@ -36,10 +36,10 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
-      - run: ruff check app.py vision.py tests/
-      - run: black --check app.py vision.py tests/
-      - run: python -m py_compile app.py vision.py
-      - run: python -m pytest tests/ -q --cov=app --cov-report=term
+      - run: ruff check *.py tests/
+      - run: black --check *.py tests/
+      - run: python -m py_compile *.py
+      - run: python -m pytest tests/ -q --cov=. --cov-report=term
       # Import-time smoke test: app must construct with a clean data dir
       - run: DATA_DIR=/tmp/ssbu-ci python -c "import app; print(len(list(app.app.url_map.iter_rules())), 'routes registered')"
 
