@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 import pandas as pd
 import pytz
@@ -1217,14 +1218,51 @@ def _authed_username() -> str | None:
     return os.environ.get("DEV_USER", "matt").strip().lower()
 
 
+def _same_origin(req: Any) -> bool:
+    """Whether the request's Origin (or, only when absent, Referer) header
+    points at this host — the browser's attestation that a state-changing
+    request was made from a page we served, not a cross-site form.
+
+    Scheme is ignored (Fly terminates TLS, so the app sees http). "null",
+    an unparseable value, an empty Origin, or both headers missing count
+    as cross-origin.
+    """
+    origin = req.headers.get("Origin")
+    source = origin if origin is not None else req.headers.get("Referer")
+    if not source:
+        return False
+    try:
+        netloc = urlsplit(source).netloc
+    except ValueError:
+        return False
+    return bool(netloc) and netloc.lower() == req.host.lower()
+
+
 @app.before_request
-def require_site_auth() -> Response | None:
+def require_site_auth() -> Response | tuple[Any, int] | None:
     """Gate the whole app behind HTTP Basic auth when credentials are configured.
 
     SITE_USERS gives per-user logins; SITE_PASSWORD is the legacy shared gate.
     Both unset in dev (no-op via _authed_username's DEV_USER fallback).
+
+    When credentials are configured, state-changing requests must also be
+    same-origin: browsers resend cached Basic-auth credentials on cross-site
+    form posts, so auth alone can't tell them apart. Skipped in dev, where
+    no browser-cached credentials exist to be abused.
     """
     if _authed_username() is not None:
+        site_auth_configured = bool(_configured_users()) or bool(
+            os.environ.get("SITE_PASSWORD")
+        )
+        if (
+            request.method not in ("GET", "HEAD", "OPTIONS")
+            and site_auth_configured
+            and not _same_origin(request)
+        ):
+            return (
+                jsonify({"success": False, "message": "Cross-site request blocked"}),
+                403,
+            )
         return None
     return Response(
         "Authentication required",
@@ -1526,6 +1564,7 @@ def undo_last_game() -> Any:
         if removed is None:
             return jsonify({"success": False, "message": "No matches to undo"}), 404
         logger.info(f"Undid last game: {removed}")
+        _append_edit_log("undo", str(removed.get("match_id") or ""), removed, None)
         return jsonify({"success": True, "removed": removed})
     except Exception as e:
         logger.error(f"Error in undo_last_game endpoint: {str(e)}")
