@@ -366,12 +366,31 @@ class MatchAssembler:
 
 
 class PendingQueue:
-    """In-memory confirm queue. Lost on deploy by design (seconds-lived)."""
+    """Confirm queue of pending matches, optionally persisted.
 
-    def __init__(self, now: Callable[[], float] = time.time) -> None:
+    With a path, items are loaded from the JSON file at construction (stale
+    ones dropped) and every state change rewrites the file under the lock,
+    so the queue survives process restarts (Fly scale-to-zero, deploys).
+    With path=None the queue is pure in-memory.
+    """
+
+    def __init__(
+        self,
+        now: Callable[[], float] = time.time,
+        path: str | None = None,
+        atomic_replace: Callable[[str, Callable[[str], None]], None] | None = None,
+    ) -> None:
         self._items: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
         self._now = now
+        self._path = path
+        self._atomic_replace = atomic_replace
+        self._load()
+
+    @property
+    def path(self) -> str | None:
+        """Backing file path, or None for a pure in-memory queue."""
+        return self._path
 
     def add(self, fields: dict[str, Any], frame_name: str | None) -> dict[str, Any]:
         item = {
@@ -383,6 +402,7 @@ class PendingQueue:
         with self._lock:
             self._prune()
             self._items[item["id"]] = item
+            self._persist_locked()
         return item
 
     def list(self) -> list[dict[str, Any]]:
@@ -396,22 +416,88 @@ class PendingQueue:
 
     def pop(self, pending_id: str) -> dict[str, Any] | None:
         with self._lock:
-            return self._items.pop(pending_id, None)
+            item = self._items.pop(pending_id, None)
+            if item is not None:
+                self._persist_locked()
+            return item
 
     def restore(self, item: dict[str, Any]) -> None:
         """Re-insert a claimed item under its own id (failed-add retry path)."""
         with self._lock:
             self._items[item["id"]] = item
+            self._persist_locked()
 
     def __len__(self) -> int:
         with self._lock:
             return len(self._items)
+
+    def _load(self) -> None:
+        """Seed items from the backing file; a bad file means an empty queue."""
+        if self._path is None:
+            return
+        try:
+            with open(self._path, encoding="utf-8") as f:
+                raw = json.load(f)
+        except FileNotFoundError:
+            return
+        except Exception:
+            logger.warning(
+                "vision: unreadable pending queue file %s; starting empty",
+                self._path,
+                exc_info=True,
+            )
+            return
+        if not isinstance(raw, list):
+            logger.warning(
+                "vision: pending queue file %s is not a JSON list; starting empty",
+                self._path,
+            )
+            return
+        cutoff = self._now() - PENDING_TTL_SECONDS
+        for item in raw:
+            if (
+                isinstance(item, dict)
+                and isinstance(item.get("id"), str)
+                and isinstance(item.get("createdAt"), (int, float))
+                and item["createdAt"] >= cutoff
+            ):
+                self._items[item["id"]] = item
+
+    def _persist_locked(self) -> None:
+        """Rewrite the backing file from current state. Lock must be held.
+
+        Best-effort: a failed write is logged and dropped; the in-memory
+        queue stays authoritative until the next successful write.
+        """
+        if self._path is None:
+            return
+        try:
+            payload = json.dumps(
+                sorted(self._items.values(), key=lambda i: i["createdAt"])
+            )
+
+            def write(tmp: str) -> None:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(payload)
+
+            if self._atomic_replace is None:
+                write(self._path)
+            else:
+                self._atomic_replace(self._path, write)
+        except Exception:
+            logger.warning(
+                "vision: could not persist pending queue to %s",
+                self._path,
+                exc_info=True,
+            )
 
     def _prune(self) -> None:
         cutoff = self._now() - PENDING_TTL_SECONDS
         stale = [k for k, v in self._items.items() if v["createdAt"] < cutoff]
         for k in stale:
             del self._items[k]
+        if stale:
+            self._persist_locked()
 
 
 class VisionStore:
@@ -487,7 +573,11 @@ class VisionService:
     blueprint: Blueprint = field(init=False)
 
 
-def create_vision_service(data_manager: Any, data_dir: str) -> VisionService:
+def create_vision_service(
+    data_manager: Any,
+    data_dir: str,
+    atomic_replace: Callable[[str, Callable[[str], None]], None] | None = None,
+) -> VisionService:
     """Build the service + blueprint against the existing GameDataManager."""
 
     def known_characters() -> list[str]:
@@ -502,7 +592,10 @@ def create_vision_service(data_manager: Any, data_dir: str) -> VisionService:
             os.environ.get("ANTHROPIC_API_KEY"), known_characters
         ),
         assembler=MatchAssembler(known_characters),
-        queue=PendingQueue(),
+        queue=PendingQueue(
+            path=os.path.join(data_dir, "vision_pending.json"),
+            atomic_replace=atomic_replace,
+        ),
         store=VisionStore(data_dir),
         budget=DailyBudget(),
     )
