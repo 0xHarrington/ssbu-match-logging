@@ -25,7 +25,7 @@ flowchart TB
 
     subgraph fly["Fly.io — single container · ewr · shared-cpu-1x 512MB"]
         GU["gunicorn<br/>1 worker · 8 threads · :8080"]
-        subgraph flask["Flask (app.py)"]
+        subgraph flask["Flask (app.py + blueprints)"]
             AUTH["HTTP Basic auth gate<br/>SITE_PASSWORD"]
             API["REST API<br/>/api/*"]
             STATIC["Static + SPA fallback<br/>serves built Vite bundle"]
@@ -77,29 +77,39 @@ flowchart LR
   `/api/characters`, ties falling back to fighter-number order — so mains sit at
   the top instead of Mario
 - **Match editor**: fix mislogged matches (characters, winner, stage, stocks) or
-  delete bogus rows from the session feed's see-all/edit modals; every edit is
-  recorded in an audit log (`edit_log.csv`)
+  delete bogus rows from the session feed's see-all/edit modals; every edit,
+  delete and undo is recorded in an audit log (`edit_log.csv`). New logs are
+  validated with the same rules (roster, stage list, winner, stocks 1–3); bad
+  input gets a 400 and writes nothing
 - **Auto capture (V0)**: prop a phone facing the TV on `/capture` and matches
   log themselves — a client-side keyframe detector fires on static screens
   (stage select, results), Claude Haiku vision reads them server-side, and each
   match comes back as a one-tap confirm card. Humans confirm; nothing is
   written without approval. Requires the `ANTHROPIC_API_KEY` secret; costs
-  roughly $0.20–0.60 per session. Design + escalation path (local CV, damage
-  time series) in `docs/ROADMAP.md` §6 and `plans/010`
+  roughly $0.20–0.60 per session. Pending confirm cards survive a restart or
+  deploy (`DATA_DIR/vision_pending.json`), and a double tap on Confirm logs the
+  match once (the second request gets 409). Design + escalation path (local CV,
+  damage time series) in `docs/ROADMAP.md` §6
 - **Session tracking**: games auto-group into sessions (a 4+ hour gap starts a
   new one)
 - **Statistics dashboard**: H2H hero, win rates, streaks, recent form, advanced
   metrics, top characters/matchups, games-by-month, plus a day/time performance
   heatmap and stage win-rate breakdown
 - **Per-player stats**: win-rate timelines, day/hour performance heatmaps,
-  character and stage stats, tearsheets
+  character and stage stats, tearsheets. `/api/users/<name>/…` accepts any
+  casing of `matt`/`shayne` and 404s unknown names; the sidebar Tearsheets link
+  opens the logged-in player's own tearsheet
 - **Character analytics**: roster ranked by win rate with S/A/B/C tier badges,
   win-rate distribution, per-character matchup/stage detail
 - **Session history**: browse sessions, session detail views, session comparison,
-  and a shareable PNG session tearsheet (html2canvas export)
+  and a shareable PNG session tearsheet. Copy and Download work on both
+  tearsheets (sub-pixel gradient hairlines are stripped before the html2canvas
+  render; the clipboard write starts inside the click for Safari/iOS)
 - **Consistent design language**: every interior page shares the redesign's shell,
   type system, and dither-kit charts (shared primitives in `components/ui.tsx`)
-- **Local CSV storage**: timestamped entries with an automatic backup on each boot
+- **Local CSV storage**: timestamped entries with an automatic backup on each
+  boot; every rewrite is atomic (temp file + fsync + `os.replace`), so a stop
+  mid-write can't truncate the match file
 - **Dark UI**: Gruvbox palette, elevated with a Space Grotesk / IBM Plex Mono type
   system; responsive shell (desktop sidebar / mobile bottom-tabs + drawer)
 
@@ -167,7 +177,15 @@ cold-starts in a few seconds on the first request — right for a bursty session
 
 ```
 backend/
-  app.py                # Flask app: GameDataManager + all /api/* endpoints + SPA fallback
+  app.py                # Flask app: wires blueprints, auth hook, vision, SPA fallback
+  auth.py               # Basic auth (SITE_USERS / SITE_PASSWORD), same-origin gate, /api/me
+  game_data.py          # GameDataManager: CSV load/append/edit, sessions, backups
+  runtime.py            # DATA_DIR and the shared data_manager instance
+  storage.py            # atomic file replace (_atomic_replace / _atomic_write_csv)
+  routes_matches.py     # log/undo/edit/delete matches, match list, core stats
+  routes_players.py     # characters + per-player (/api/users/<name>/…) endpoints
+  routes_sessions.py    # sessions, head-to-head, advanced metrics, tearsheet data
+  vision.py             # auto-capture: keyframe extraction + pending confirm queue
   characters.json       # character roster / metadata
   game_results.csv      # match store (dev; on the Fly volume in prod)
   .env.example          # SITE_PASSWORD, DATA_DIR, FLASK_DEBUG
@@ -206,7 +224,7 @@ Match data is stored in `game_results.csv` (on `/data` in production) with colum
 | `session_id` | session identifier, derived from time gaps |
 | `match_id` | stable 12-hex match identity; backfilled idempotently at boot |
 
-Authoritative column list: `GameDataManager.columns` in `backend/app.py`.
+Authoritative column list: `GameDataManager.columns` in `backend/game_data.py`.
 
 ## Development notes
 
@@ -217,9 +235,12 @@ Authoritative column list: `GameDataManager.columns` in `backend/app.py`.
   workers would reintroduce lost-write races. Lift this only after the data layer
   moves to SQLite/Postgres (see [docs/ROADMAP.md](docs/ROADMAP.md)).
 - CI gates every push/PR (frontend lint + vitest + `tsc` + `vite build`; backend
-  `ruff check` + `black --check` + pytest with `--cov=app` coverage reporting,
-  plus a compile/import smoke test; full Docker build). It never deploys —
-  deploys stay manual.
+  `ruff check` + `black --check` over every backend module + pytest with coverage
+  reporting, plus a compile/import smoke test; the Docker job builds the image
+  and imports `app` and `vision` inside it). It never deploys — deploys stay
+  manual.
+- The Dockerfile copies `backend/*.py`, so a new backend module ships without
+  touching the COPY line.
 
 ## License
 

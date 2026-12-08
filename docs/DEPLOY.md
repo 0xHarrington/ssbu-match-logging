@@ -25,13 +25,18 @@ flowchart LR
   the `SITE_USERS` secret (`user:pass,user2:pass2`; usernames case-insensitive);
   the username maps to the player the UI denominates around (`/api/me`). The
   legacy `SITE_PASSWORD` secret (any username + shared password) still gates the
-  app when `SITE_USERS` is unset.
+  app when `SITE_USERS` is unset. When either is set, every non-GET request must
+  carry an `Origin` (or, if absent, `Referer`) matching the request host, or it
+  gets 403: browsers resend cached Basic-auth credentials on cross-site forms.
+  Same-origin pages (the SPA, `/capture`) are unaffected; curl-style scripts
+  that POST need an `Origin` header.
 - **Data**: `DATA_DIR=/data` puts `game_results.csv` and `backups/` on the volume.
   The image never contains match data.
 - **Vision (optional)**: auto-capture (`/capture`, plans/010) needs the
   `ANTHROPIC_API_KEY` secret. Without it the app runs normally and the vision
   endpoints return 503. `VISION_MAX_CALLS_PER_DAY` (default 1500) caps daily
-  spend; keyframes + extraction provenance land in `/data/vision/`.
+  spend; keyframes + extraction provenance land in `/data/vision/`, and pending
+  confirm cards persist in `/data/vision_pending.json` across restarts.
 
 ## First deploy
 
