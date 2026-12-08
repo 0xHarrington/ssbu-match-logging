@@ -1106,6 +1106,19 @@ app.register_blueprint(vision_service.blueprint)
 KNOWN_PLAYERS: dict[str, str] = {"matt": "Matt", "shayne": "Shayne"}
 
 
+def canonical_player(name: str) -> str | None:
+    """Canonical spelling ("Matt"/"Shayne") for any casing of a known player
+    name, or None for anything else.
+
+    Player routes accept names case-insensitively and strip surrounding
+    whitespace (login usernames are lowercase), while game_results.csv
+    stores the canonical spellings.
+    """
+    if not isinstance(name, str):
+        return None
+    return KNOWN_PLAYERS.get(name.strip().lower())
+
+
 def _configured_users() -> dict[str, str]:
     """Per-user credentials from SITE_USERS ('user:pass,user2:pass2').
 
@@ -1896,6 +1909,14 @@ def get_all_characters_stats():
 @app.route("/api/users/<username>/stats")
 def get_user_stats(username):
     try:
+        canonical = canonical_player(username)
+        if canonical is None:
+            return (
+                jsonify({"success": False, "message": f"Unknown player: {username}"}),
+                404,
+            )
+        username = canonical
+
         # Read the CSV file
         df = data_manager._load_data()
 
@@ -2046,7 +2067,13 @@ def get_user_win_rate_timeline(username):
     """Get win rate timeline data for a user showing trailing 50-game
     average over last 100 games."""
     try:
-        result = data_manager.get_user_win_rate_timeline(username)
+        canonical = canonical_player(username)
+        if canonical is None:
+            return (
+                jsonify({"success": False, "message": f"Unknown player: {username}"}),
+                404,
+            )
+        result = data_manager.get_user_win_rate_timeline(canonical)
         return jsonify(result)
     except Exception as e:
         logger.error(f"Error in win rate timeline endpoint: {str(e)}")
@@ -2059,7 +2086,13 @@ def get_user_heatmap(username):
     Optionally filter by character."""
     try:
         character = request.args.get("character", None)
-        result = data_manager.get_user_heatmap_data(username, character)
+        canonical = canonical_player(username)
+        if canonical is None:
+            return (
+                jsonify({"success": False, "message": f"Unknown player: {username}"}),
+                404,
+            )
+        result = data_manager.get_user_heatmap_data(canonical, character)
         return jsonify(result)
     except Exception as e:
         logger.error(f"Error in heatmap endpoint: {str(e)}")
@@ -2692,6 +2725,14 @@ def get_current_session():
 def get_user_tearsheet(username):
     """Get comprehensive tearsheet data for a specific player."""
     try:
+        canonical = canonical_player(username)
+        if canonical is None:
+            return (
+                jsonify({"success": False, "message": f"Unknown player: {username}"}),
+                404,
+            )
+        username = canonical
+
         df = data_manager._load_data()
 
         if len(df) == 0:
