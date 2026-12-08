@@ -1202,45 +1202,59 @@ def get_me():
 def log_game():
     """Handle game logging POST requests."""
     try:
-        data = request.json
+        data = request.get_json(silent=True)
+        error = _validate_log_payload(data)
+        if error is not None:
+            return jsonify({"success": False, "message": error}), 400
+
         success = data_manager.add_game(data)
 
         if success:
-            # Get updated matchup stats
-            df = data_manager._load_data()
-            matchup_data = df[
-                (df["shayne_character"] == data["shayneCharacter"])
-                & (df["matt_character"] == data["mattCharacter"])
-            ]
+            try:
+                # Get updated matchup stats
+                df = data_manager._load_data()
+                matchup_data = df[
+                    (df["shayne_character"] == data["shayneCharacter"])
+                    & (df["matt_character"] == data["mattCharacter"])
+                ]
 
-            # Prepare recent games with only needed columns and handle NaN values
-            recent_games_df = matchup_data.sort_values(
-                "datetime", ascending=False
-            ).head(5)
-            recent_games = []
-            for _, row in recent_games_df.iterrows():
-                recent_games.append(
-                    {
-                        "datetime": (
-                            row["datetime"].strftime("%Y-%m-%d %H:%M:%S")
-                            if pd.notna(row["datetime"])
-                            else None
-                        ),
-                        "winner": row["winner"] if pd.notna(row["winner"]) else None,
-                        "stocks_remaining": (
-                            float(row["stocks_remaining"])
-                            if pd.notna(row["stocks_remaining"])
-                            else None
-                        ),
-                    }
-                )
+                # Prepare recent games with only needed columns and handle NaN values
+                recent_games_df = matchup_data.sort_values(
+                    "datetime", ascending=False
+                ).head(5)
+                recent_games = []
+                for _, row in recent_games_df.iterrows():
+                    recent_games.append(
+                        {
+                            "datetime": (
+                                row["datetime"].strftime("%Y-%m-%d %H:%M:%S")
+                                if pd.notna(row["datetime"])
+                                else None
+                            ),
+                            "winner": (
+                                row["winner"] if pd.notna(row["winner"]) else None
+                            ),
+                            "stocks_remaining": (
+                                float(row["stocks_remaining"])
+                                if pd.notna(row["stocks_remaining"])
+                                else None
+                            ),
+                        }
+                    )
 
-            stats = {
-                "total_games": len(matchup_data),
-                "shayne_wins": len(matchup_data[matchup_data["winner"] == "Shayne"]),
-                "matt_wins": len(matchup_data[matchup_data["winner"] == "Matt"]),
-                "recent_games": recent_games,
-            }
+                stats = {
+                    "total_games": len(matchup_data),
+                    "shayne_wins": len(
+                        matchup_data[matchup_data["winner"] == "Shayne"]
+                    ),
+                    "matt_wins": len(matchup_data[matchup_data["winner"] == "Matt"]),
+                    "recent_games": recent_games,
+                }
+            except Exception as e:
+                # The row is already written; a stats failure must not become
+                # a 500 that invites a duplicate retry.
+                logger.error(f"Error building matchup stats: {str(e)}")
+                stats = None
 
             return jsonify(
                 {"success": True, "message": "Game logged successfully", "stats": stats}
@@ -1527,6 +1541,45 @@ def _validate_match_updates(
                 return None, "stocksRemaining must be 1-3 or null"
         updates[MATCH_EDIT_FIELDS[key]] = value
     return updates, None
+
+
+# Fields every log_game payload must provide
+_REQUIRED_LOG_FIELDS = (
+    "shayneCharacter",
+    "mattCharacter",
+    "winner",
+    "stage",
+    "stocksRemaining",
+)
+
+
+def _validate_log_payload(data: Any) -> str | None:
+    """Validate a log_game payload. Returns None when valid, else the error.
+
+    Characters must be strings (checked here: the editor's roster lookup
+    requires hashable values). Winner and stocks follow the same per-field
+    rules as the match editor (via _validate_match_updates). Stage is checked
+    separately because the editor canonicalizes '' to "No Stage" while
+    log_game writes the stage verbatim, so '' is rejected here. Unknown
+    extra keys are ignored.
+    """
+    if not isinstance(data, dict):
+        return "Request body must be a JSON object"
+    for field in _REQUIRED_LOG_FIELDS:
+        if field not in data:
+            return f"Missing required field: {field}"
+    for field in ("shayneCharacter", "mattCharacter"):
+        value = data[field]
+        if not isinstance(value, str):
+            return f"Unknown character: {value!r}"
+    editable = {key: data[key] for key in _REQUIRED_LOG_FIELDS if key != "stage"}
+    _, error = _validate_match_updates(editable)
+    if error:
+        return error
+    stage = data["stage"]
+    if not isinstance(stage, str) or stage not in VALID_STAGES:
+        return f"Unknown stage: {stage}"
+    return None
 
 
 def _append_edit_log(
