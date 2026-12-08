@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import html2canvas from 'html2canvas';
 import CharacterDisplay from './components/CharacterDisplay';
 import CharToken from './session/components/CharToken';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
+import { copyImageToClipboard, downloadBlob, renderNodeToPng } from './lib/imageExport';
 
 interface CharacterUsage {
   [character: string]: number;
@@ -115,6 +115,7 @@ function SessionTearsheet() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const tearsheetRef = useRef<HTMLDivElement>(null);
 
   const fetchData = useCallback(async () => {
@@ -164,56 +165,33 @@ function SessionTearsheet() {
   const generatePNG = async () => {
     if (!tearsheetRef.current) return;
     setGenerating(true);
+    setNotice(null);
     try {
-      const canvas = await html2canvas(tearsheetRef.current, {
-        backgroundColor: HEX.card,
-        scale: 2,
-        logging: false,
-        useCORS: true,
-      });
-      canvas.toBlob((blob) => {
-        if (blob) {
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          const date = new Date().toISOString().split('T')[0];
-          link.download = `smash-session-${date}.png`;
-          link.href = url;
-          link.click();
-          URL.revokeObjectURL(url);
-        }
-      });
+      const blob = await renderNodeToPng(tearsheetRef.current, HEX.card);
+      const date = new Date().toISOString().split('T')[0];
+      downloadBlob(blob, `smash-session-${date}.png`);
     } catch (err) {
       console.error('Failed to generate PNG:', err);
-      alert('Failed to generate PNG. Please try again.');
+      setNotice({ ok: false, text: 'Could not generate the PNG. Try again.' });
     } finally {
       setGenerating(false);
     }
   };
 
+  // No await before copyImageToClipboard: the clipboard write must start inside
+  // the click's user activation (Safari/iOS reject it otherwise).
   const copyToClipboard = async () => {
     if (!tearsheetRef.current) return;
     setGenerating(true);
+    setNotice(null);
+    const png = renderNodeToPng(tearsheetRef.current, HEX.card);
     try {
-      const canvas = await html2canvas(tearsheetRef.current, {
-        backgroundColor: HEX.card,
-        scale: 2,
-        logging: false,
-        useCORS: true,
-      });
-      canvas.toBlob(async (blob) => {
-        if (blob) {
-          try {
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-            alert('Session stats copied to clipboard!');
-          } catch (err) {
-            console.error('Failed to copy to clipboard:', err);
-            alert('Failed to copy to clipboard. Try downloading instead.');
-          }
-        }
-      });
+      await copyImageToClipboard(png);
+      setNotice({ ok: true, text: 'Session stats copied to clipboard.' });
     } catch (err) {
-      console.error('Failed to generate image:', err);
-      alert('Failed to generate image. Please try again.');
+      console.error('Failed to copy to clipboard:', err);
+      const reason = err instanceof Error && /Download PNG/.test(err.message) ? err.message : 'Copy failed. Use Download PNG instead.';
+      setNotice({ ok: false, text: reason });
     } finally {
       setGenerating(false);
     }
@@ -280,6 +258,11 @@ function SessionTearsheet() {
         <button onClick={generatePNG} disabled={generating} style={toolBtn(HEX.shayne, '#1b1817')}>
           <span style={{ fontSize: 14 }}>↓</span>{generating ? 'Generating…' : 'Download PNG'}
         </button>
+        {notice && (
+          <span role="status" style={{ alignSelf: 'center', fontFamily: mono, fontSize: 12, color: notice.ok ? HEX.aqua : '#fb4934' }}>
+            {notice.text}
+          </span>
+        )}
         <div style={{ flex: 1 }} />
         <button onClick={() => window.close()} style={{ background: HEX.sub, border: `1px solid ${HEX.bl}`, borderRadius: 11, padding: '11px 16px', color: HEX.dim, fontFamily: display, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
           Close
