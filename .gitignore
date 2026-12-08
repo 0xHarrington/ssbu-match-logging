@@ -34,6 +34,10 @@ venv/
 instance/
 .webassets-cache
 
+# Auto-capture data written under DATA_DIR (= backend/ in dev)
+/backend/vision/
+/backend/vision_pending.json
+
 # Built frontend copied into the backend for local production smoke tests
 /backend/static/
 
