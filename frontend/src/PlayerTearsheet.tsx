@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import html2canvas from 'html2canvas';
 import CharacterDisplay from './components/CharacterDisplay';
 import {
   ActiveDot,
@@ -15,6 +14,7 @@ import {
 } from './components/dither';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
+import { copyImageToClipboard, downloadBlob, renderNodeToPng } from './lib/imageExport';
 
 interface CharacterUsage {
   character: string;
@@ -115,6 +115,7 @@ function PlayerTearsheet() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const tearsheetRef = useRef<HTMLDivElement>(null);
 
   // Determine player colors (hex for text styling, palette name for charts)
@@ -176,63 +177,34 @@ function PlayerTearsheet() {
 
   const generatePNG = async () => {
     if (!tearsheetRef.current) return;
-    
     setGenerating(true);
+    setNotice(null);
     try {
-      const canvas = await html2canvas(tearsheetRef.current, {
-        backgroundColor: '#282828',
-        scale: 2,
-        logging: false,
-        useCORS: true,
-      });
-      
-      canvas.toBlob((blob) => {
-        if (blob) {
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          const date = new Date().toISOString().split('T')[0];
-          link.download = `${username}-stats-${date}.png`;
-          link.href = url;
-          link.click();
-          URL.revokeObjectURL(url);
-        }
-      });
+      const blob = await renderNodeToPng(tearsheetRef.current, '#282828');
+      const date = new Date().toISOString().split('T')[0];
+      downloadBlob(blob, `${username}-stats-${date}.png`);
     } catch (err) {
       console.error('Failed to generate PNG:', err);
-      alert('Failed to generate PNG. Please try again.');
+      setNotice({ ok: false, text: 'Could not generate the PNG. Try again.' });
     } finally {
       setGenerating(false);
     }
   };
 
+  // No await before copyImageToClipboard: the clipboard write must start inside
+  // the click's user activation (Safari/iOS reject it otherwise).
   const copyToClipboard = async () => {
     if (!tearsheetRef.current) return;
-    
     setGenerating(true);
+    setNotice(null);
+    const png = renderNodeToPng(tearsheetRef.current, '#282828');
     try {
-      const canvas = await html2canvas(tearsheetRef.current, {
-        backgroundColor: '#282828',
-        scale: 2,
-        logging: false,
-        useCORS: true,
-      });
-      
-      canvas.toBlob(async (blob) => {
-        if (blob) {
-          try {
-            await navigator.clipboard.write([
-              new ClipboardItem({ 'image/png': blob })
-            ]);
-            alert('Player stats copied to clipboard!');
-          } catch (err) {
-            console.error('Failed to copy to clipboard:', err);
-            alert('Failed to copy to clipboard. Try downloading instead.');
-          }
-        }
-      });
+      await copyImageToClipboard(png);
+      setNotice({ ok: true, text: 'Player stats copied to clipboard.' });
     } catch (err) {
-      console.error('Failed to generate image:', err);
-      alert('Failed to generate image. Please try again.');
+      console.error('Failed to copy to clipboard:', err);
+      const reason = err instanceof Error && /Download PNG/.test(err.message) ? err.message : 'Copy failed. Use Download PNG instead.';
+      setNotice({ ok: false, text: reason });
     } finally {
       setGenerating(false);
     }
@@ -352,6 +324,11 @@ function PlayerTearsheet() {
         >
           ✕ Close
         </button>
+        {notice && (
+          <span role="status" style={{ alignSelf: 'center', fontSize: '0.875rem', color: notice.ok ? '#8ec07c' : '#fb4934' }}>
+            {notice.text}
+          </span>
+        )}
       </div>
 
       {/* Tearsheet */}
