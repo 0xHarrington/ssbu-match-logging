@@ -36,9 +36,9 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
-      - run: ruff check app.py tests/
-      - run: black --check app.py tests/
-      - run: python -m py_compile app.py
+      - run: ruff check app.py vision.py tests/
+      - run: black --check app.py vision.py tests/
+      - run: python -m py_compile app.py vision.py
       - run: python -m pytest tests/ -q --cov=app --cov-report=term
       # Import-time smoke test: app must construct with a clean data dir
       - run: DATA_DIR=/tmp/ssbu-ci python -c "import app; print(len(list(app.app.url_map.iter_rules())), 'routes registered')"
@@ -51,3 +51,11 @@ jobs:
         with:
           context: .
           push: false
+          load: true
+          tags: ssbu-match-logger:ci
+      # Run the built image, not just build it: a module missing from the
+      # Dockerfile COPY line (the #11 vision.py incident) fails here.
+      - name: Import smoke test in the built image
+        run: >-
+          docker run --rm -e DATA_DIR=/tmp/ssbu-ci ssbu-match-logger:ci
+          python -c "import app, vision; print(len(list(app.app.url_map.iter_rules())), 'routes registered')"
