@@ -3,6 +3,8 @@ the /api/vision/* routes with the Anthropic call faked out."""
 
 import io
 import json
+import threading
+import time
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -169,6 +171,133 @@ def test_pending_queue_ttl_prune():
     assert q.list() == []
 
 
+def test_pending_queue_restore_reinserts_under_own_id():
+    q = PendingQueue()
+    item = q.add({"winner": "Matt"}, "frame.jpg")
+    claimed = q.pop(item["id"])
+    assert claimed is not None and q.get(item["id"]) is None
+    q.restore(claimed)
+    assert q.get(item["id"]) is claimed
+    assert [i["id"] for i in q.list()] == [item["id"]]
+
+
+# --- pending queue persistence ---------------------------------------------
+
+
+def test_pending_queue_survives_reinstantiation(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    q = PendingQueue(path=str(path))
+    item = q.add(
+        {
+            "shayneCharacter": "Donkey Kong",
+            "mattCharacter": "Captain Falcon",
+            "winner": "Matt",
+            "stocksRemaining": 2,
+            "stage": "Battlefield",
+            "confidence": 0.9,
+            "needsReview": [],
+        },
+        "frame.jpg",
+    )
+
+    reloaded = PendingQueue(path=str(path))
+    assert reloaded.get(item["id"]) == item
+    assert [i["id"] for i in reloaded.list()] == [item["id"]]
+
+
+def test_pending_queue_pop_and_restore_rewrite_disk(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    q = PendingQueue(path=str(path))
+    item = q.add({"winner": "Matt"}, "frame.jpg")
+
+    claimed = q.pop(item["id"])
+    assert claimed is not None
+    assert PendingQueue(path=str(path)).list() == []
+
+    q.restore(claimed)
+    reloaded = PendingQueue(path=str(path))
+    assert reloaded.get(item["id"]) == claimed
+    assert len(reloaded) == 1
+
+
+def test_pending_queue_prune_rewrites_file(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    clock = [1000.0]
+    q = PendingQueue(now=lambda: clock[0], path=str(path))
+    q.add({"winner": "Matt"}, None)
+    clock[0] += vision.PENDING_TTL_SECONDS + 1
+
+    assert q.list() == []
+    assert json.loads(path.read_text()) == []
+
+
+def test_pending_queue_stale_item_in_file_not_loaded(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    old = PendingQueue(now=lambda: 1000.0, path=str(path))
+    old.add({"winner": "Matt"}, None)
+
+    fresh = PendingQueue(
+        now=lambda: 1000.0 + vision.PENDING_TTL_SECONDS + 1, path=str(path)
+    )
+    assert fresh.list() == []
+    assert len(fresh) == 0
+
+
+def test_pending_queue_corrupt_file_starts_empty(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    path.write_text("{not json")
+
+    q = PendingQueue(path=str(path))
+    assert q.list() == []
+
+    # The queue keeps working and rewrites the file with valid JSON.
+    item = q.add({"winner": "Matt"}, None)
+    assert json.loads(path.read_text()) == [item]
+
+
+def test_pending_queue_missing_file_starts_empty(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    q = PendingQueue(path=str(path))
+    assert q.list() == []
+    assert not path.exists()
+
+
+def test_pending_queue_deeply_nested_file_starts_empty(tmp_path: Path):
+    path = tmp_path / "vision_pending.json"
+    path.write_text("[" * 20000 + "]" * 20000)
+
+    q = PendingQueue(path=str(path))
+    assert q.list() == []
+
+
+def test_confirm_route_removes_item_from_disk(vision_env, tmp_path: Path):
+    service, client = vision_env
+    service.queue = PendingQueue(path=str(tmp_path / "vision_pending.json"))
+    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
+    post_keyframe(client, mattSide="left")
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    path = tmp_path / "vision_pending.json"
+    assert [i["id"] for i in json.loads(path.read_text())] == [item["id"]]
+
+    res = client.post(
+        f"/api/vision/pending/{item['id']}/confirm",
+        json={
+            "shayneCharacter": item["shayneCharacter"],
+            "mattCharacter": item["mattCharacter"],
+            "winner": item["winner"],
+            "stocksRemaining": item["stocksRemaining"],
+            "stage": item["stage"],
+        },
+    )
+    assert res.status_code == 200
+    assert json.loads(path.read_text()) == []
+
+
+def test_vision_service_queue_wired_to_data_dir(appmod: ModuleType):
+    queue = appmod.vision_service.queue
+    assert queue.path == str(Path(appmod.DATA_DIR) / "vision_pending.json")
+
+
 # --- routes ---------------------------------------------------------------
 
 
@@ -186,9 +315,11 @@ class FakeExtractor:
 
 @pytest.fixture()
 def vision_env(appmod: ModuleType, client):
-    """Fresh vision state per test; extractor restored afterwards."""
+    """Fresh vision state per test; originals restored afterwards."""
     service = appmod.vision_service
     original_extractor = service.extractor
+    original_assembler = service.assembler
+    original_queue = service.queue
     original_budget = service.budget
     service.assembler = MatchAssembler(lambda: KNOWN_CHARACTERS)
     service.queue = PendingQueue()
@@ -198,6 +329,8 @@ def vision_env(appmod: ModuleType, client):
         log_path.unlink()
     yield service, client
     service.extractor = original_extractor
+    service.assembler = original_assembler
+    service.queue = original_queue
     service.budget = original_budget
 
 
@@ -302,6 +435,124 @@ def test_confirm_with_edits_and_validation(vision_env):
         },
     )
     assert edited.status_code == 200
+
+
+def _confirm_payload(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "shayneCharacter": item["shayneCharacter"],
+        "mattCharacter": item["mattCharacter"],
+        "winner": item["winner"],
+        "stocksRemaining": item["stocksRemaining"],
+        "stage": item["stage"],
+    }
+
+
+def test_concurrent_confirms_log_once(vision_env, appmod: ModuleType, monkeypatch):
+    service, client = vision_env
+    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
+    post_keyframe(client)
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    before = len(appmod.data_manager._load_data())
+
+    real_add_game = appmod.data_manager.add_game
+
+    def slow_add_game(payload: dict[str, Any]) -> bool:
+        time.sleep(0.2)
+        return real_add_game(payload)
+
+    monkeypatch.setattr(appmod.data_manager, "add_game", slow_add_game)
+
+    # Hold both confirms at queue.get so both have seen the item before
+    # either claims it; without this the loser could legitimately 404 on
+    # an already-drained queue instead of exercising the 409 claim race.
+    real_get = service.queue.get
+    both_seen = threading.Barrier(2)
+
+    def synced_get(pending_id: str):
+        found = real_get(pending_id)
+        if found is not None:
+            both_seen.wait(timeout=10)
+        return found
+
+    monkeypatch.setattr(service.queue, "get", synced_get)
+
+    codes: list[int] = []
+    codes_lock = threading.Lock()
+
+    def confirm() -> None:
+        res = client.post(
+            f"/api/vision/pending/{item['id']}/confirm", json=_confirm_payload(item)
+        )
+        with codes_lock:
+            codes.append(res.status_code)
+
+    threads = [threading.Thread(target=confirm) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+    assert not any(t.is_alive() for t in threads)
+
+    assert sorted(codes) == [200, 409]
+    assert len(appmod.data_manager._load_data()) == before + 1
+    assert client.get("/api/vision/pending").get_json()["pending"] == []
+
+
+def test_second_confirm_after_success_is_rejected(vision_env, appmod: ModuleType):
+    service, client = vision_env
+    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
+    post_keyframe(client)
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    before = len(appmod.data_manager._load_data())
+    url = f"/api/vision/pending/{item['id']}/confirm"
+
+    first = client.post(url, json=_confirm_payload(item))
+    assert first.status_code == 200
+
+    second = client.post(url, json=_confirm_payload(item))
+    assert second.status_code in (404, 409)
+    assert len(appmod.data_manager._load_data()) == before + 1
+
+
+def test_confirm_add_failure_restores_pending_item(
+    vision_env, appmod: ModuleType, monkeypatch
+):
+    service, client = vision_env
+    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
+    post_keyframe(client)
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    before = len(appmod.data_manager._load_data())
+    url = f"/api/vision/pending/{item['id']}/confirm"
+
+    monkeypatch.setattr(appmod.data_manager, "add_game", lambda payload: False)
+    res = client.post(url, json=_confirm_payload(item))
+    assert res.status_code == 500
+    assert res.get_json() == {"success": False, "message": "Failed to log game"}
+    still_pending = client.get("/api/vision/pending").get_json()["pending"]
+    assert [i["id"] for i in still_pending] == [item["id"]]
+    assert len(appmod.data_manager._load_data()) == before
+
+    # Restoring the claim makes the same confirm retryable.
+    monkeypatch.undo()
+    retry = client.post(url, json=_confirm_payload(item))
+    assert retry.status_code == 200
+    assert len(appmod.data_manager._load_data()) == before + 1
+    assert client.get("/api/vision/pending").get_json()["pending"] == []
+
+
+def test_confirm_validation_failure_keeps_item_pending(vision_env):
+    service, client = vision_env
+    service.extractor = FakeExtractor([results_frame()])
+    post_keyframe(client)
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+
+    res = client.post(
+        f"/api/vision/pending/{item['id']}/confirm",
+        json={**_confirm_payload(item), "winner": "Nobody"},
+    )
+    assert res.status_code == 400
+    still_pending = client.get("/api/vision/pending").get_json()["pending"]
+    assert [i["id"] for i in still_pending] == [item["id"]]
 
 
 def test_discard_and_unknown_pending(vision_env):

@@ -15,6 +15,8 @@ import {
 import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
 import { copyImageToClipboard, downloadBlob, renderNodeToPng } from './lib/imageExport';
+import type { Player } from './types';
+import { useViewer } from './viewer';
 
 interface CharacterUsage {
   character: string;
@@ -105,9 +107,15 @@ interface TimelineRow {
   winRate: number;
 }
 
+const PLAYER_HEX: Record<Player, string> = { Shayne: '#fe8019', Matt: '#b8bb26' };
+const PLAYER_DITHER: Record<Player, DitherColor> = { Shayne: 'orange', Matt: 'green' };
+
 function PlayerTearsheet() {
   const [searchParams] = useSearchParams();
-  const username = searchParams.get('username') || 'Shayne';
+  const { home } = useViewer();
+  // ?username= accepts any casing (login names are lowercase); default to the viewer.
+  const param = (searchParams.get('username') ?? '').trim().toLowerCase();
+  const username: Player = param === 'shayne' ? 'Shayne' : param === 'matt' ? 'Matt' : home;
   
   const [data, setData] = useState<TearsheetData | null>(null);
   const [timelineData, setTimelineData] = useState<TimelineData | null>(null);
@@ -119,9 +127,9 @@ function PlayerTearsheet() {
   const tearsheetRef = useRef<HTMLDivElement>(null);
 
   // Determine player colors (hex for text styling, palette name for charts)
-  const playerColor = username === 'Shayne' ? '#fe8019' : '#b8bb26';
-  const opponentColor = username === 'Shayne' ? '#b8bb26' : '#fe8019';
-  const playerChartColor: DitherColor = username === 'Shayne' ? 'orange' : 'green';
+  const playerColor = PLAYER_HEX[username];
+  const opponentColor = PLAYER_HEX[username === 'Shayne' ? 'Matt' : 'Shayne'];
+  const playerChartColor: DitherColor = PLAYER_DITHER[username];
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -144,8 +152,8 @@ function PlayerTearsheet() {
       setData(tearsheetResult);
       if (timelineResult.success) setTimelineData(timelineResult);
       if (heatmapResult.success) setHeatmapData(heatmapResult);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to load player stats');
     } finally {
       setLoading(false);
     }

@@ -158,7 +158,7 @@ const CharacterAnalytics: React.FC = () => {
             justifyContent: 'center',
           }}
         >
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--shayne)', letterSpacing: 1, marginBottom: 10 }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--home)', letterSpacing: 1, marginBottom: 10 }}>
             🏆 HIGHEST WIN RATE
           </div>
           {winRateLeader ? (
@@ -175,7 +175,7 @@ const CharacterAnalytics: React.FC = () => {
                   {dominantPlayer(winRateLeader[1])} · {winRateLeader[1].total_games} games
                 </div>
               </div>
-              <div style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: 34, fontWeight: 700, color: 'var(--shayne)' }}>
+              <div style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: 34, fontWeight: 700, color: 'var(--home)' }}>
                 {winRateLeader[1].win_rate}%
               </div>
             </div>
@@ -239,8 +239,8 @@ const CharacterAnalytics: React.FC = () => {
                   fontSize: 12,
                   fontWeight: 600,
                   borderRadius: 999,
-                  border: `1px solid ${active ? 'var(--shayne)' : 'var(--line-2)'}`,
-                  background: active ? 'var(--shayne)' : 'var(--card)',
+                  border: `1px solid ${active ? 'var(--home)' : 'var(--line-2)'}`,
+                  background: active ? 'var(--home)' : 'var(--card)',
                   color: active ? 'var(--deep1)' : 'var(--fg)',
                   cursor: 'pointer',
                   transition: 'all 0.15s',
@@ -317,7 +317,7 @@ const CharacterAnalytics: React.FC = () => {
                   fontFamily: 'var(--font-mono)',
                   fontSize: 22,
                   fontWeight: 700,
-                  color: stats.win_rate >= 50 ? 'var(--shayne)' : 'var(--gray)',
+                  color: stats.win_rate >= 50 ? 'var(--home)' : 'var(--gray)',
                 }}
               >
                 {stats.win_rate}%

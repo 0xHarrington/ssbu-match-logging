@@ -105,6 +105,26 @@ class TestListMatchesQueryParams:
         assert res.status_code == 400
         assert "error" in res.get_json()
 
+    def test_zero_limit_clamps_to_one(self, client) -> None:
+        res = client.get("/api/matches?limit=0")
+        assert res.status_code == 200
+        body = res.get_json()
+        assert body["success"] is True
+        assert len(body["matches"]) == 1
+        # Clamped to 1 -> identical page to an explicit limit=1 request.
+        baseline = client.get("/api/matches?limit=1").get_json()
+        assert body["matches"] == baseline["matches"]
+
+    def test_negative_limit_clamps_to_one(self, client) -> None:
+        res = client.get("/api/matches?limit=-5")
+        assert res.status_code == 200
+        body = res.get_json()
+        assert body["success"] is True
+        assert len(body["matches"]) == 1
+        # Clamped to 1 -> identical page to an explicit limit=1 request.
+        baseline = client.get("/api/matches?limit=1").get_json()
+        assert body["matches"] == baseline["matches"]
+
     def test_non_integer_offset_returns_400(self, client) -> None:
         res = client.get("/api/matches?offset=abc")
         assert res.status_code == 400
