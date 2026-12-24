@@ -99,7 +99,10 @@ flowchart LR
   (`DATA_DIR/vision_pending.json`), and a double tap on Confirm logs the match
   once. "Replay a video" runs a recording through the same code without logging
   anything and exports the reads as JSON. Requires the `ANTHROPIC_API_KEY`
-  secret. Next steps are in `plans/011-live-continuous-monitor.md`.
+  secret. Next steps are in `plans/011-live-continuous-monitor.md`. A local
+  percent reader (ten reads a second, no API calls) and colour correction for
+  saved frames are built and tested but not yet switched on in the page; see
+  `plans/012-percent-reader.md`.
 - **Session tracking**: games auto-group into sessions (a 4+ hour gap starts a
   new one)
 - **Statistics dashboard**: H2H hero, win rates, streaks, recent form, advanced
@@ -202,7 +205,9 @@ backend/
   stock_reader.py       # auto-capture: counts stock icons, works out how a match ended
   match_tracker.py      # auto-capture: match start/end, votes, when a match is settled
   match_card.py         # auto-capture: who is on which side, and the confirm card
-  tools/                # build stage_refs.npz; score a recorded session
+  percent_timelines.py  # auto-capture: stores percent timelines, checks stock counts
+  frame_colour.py       # auto-capture: colour-corrected copies of saved frames
+  tools/                # build stage_refs.npz and the digit shapes; score a session
   characters.json       # character roster / metadata
   game_results.csv      # match store (dev; on the Fly volume in prod)
   .env.example          # SITE_PASSWORD, DATA_DIR, FLASK_DEBUG
@@ -212,6 +217,7 @@ frontend/src/
                         #   components/ (LogCard…), narrow/, useLogForm, format,
                         #   characterOrder (per-player fighter picker ordering)
   hooks/                # useLiveSession (derives the live session), layoutMode, useMediaQuery
+  capture/              # auto-capture: TV corners, straightening, percent reader
   lib/api.ts            # typed API client (new screens); lib/stages.ts stage map
   types.ts              # shared domain types for the redesign
   StatsPage / Session*  # dashboards, session views, tearsheets
