@@ -47,12 +47,25 @@ interface Candidate {
   readonly lastAt: number;
 }
 
+interface Return {
+  /** How long digits have shown since then without being believed. */
+  readonly shownSec: number;
+  /** The other meter stayed up meanwhile, so the TV was not just blocked. */
+  readonly alone: boolean;
+}
+
 interface SideWatch extends SidePercents {
   readonly percent: number | null;
   readonly candidate: Candidate | null;
   /** When digits, readable or not, were last in the meter. */
   readonly shownAt: number;
-  /** Came back lower but not at zero, so a lost stock went by unseen. */
+  /** The same, but only for as long as they never left after the last believed
+   *  percent. Digits that flash up later are scenery. */
+  readonly stayedUntil: number;
+  /** Set when digits come back after a blank long enough for a lost stock, until
+   *  a percent is believed again. */
+  readonly back: Return | null;
+  /** A lost stock may have gone by without its 0.0 being read. */
   readonly missedStock: boolean;
 }
 
@@ -96,6 +109,10 @@ const FALL_HOLDS_SEC = 1;
 // Measured on one evening: a lost stock blanks the meter for 1.4 s or more,
 // while a meter that merely flickers at 0.0 is back within 1.1 s.
 const KNOCKOUT_BLANK_SEC = 1.25;
+/** A new stock was never hit sooner than 2.8 s after its 0.0 appeared. */
+const NEW_STOCK_SHOWS_SEC = 2;
+/** Digits gone for no longer than this never left. */
+const FLICKER_SEC = 0.6;
 /** Samples further apart than this mean nobody was watching in between. */
 const PAUSE_SEC = 1;
 /** In play, both meters are never blank together for longer than 2.4 s. */
@@ -116,6 +133,8 @@ const NEW_SIDE: SideWatch = {
   percent: null,
   candidate: null,
   shownAt: -Infinity,
+  stayedUntil: -Infinity,
+  back: null,
   missedStock: false,
 };
 
@@ -137,6 +156,11 @@ function accept(side: SideWatch, since: number, at: number, percent: number): Si
   const before = side.percent;
   const wasAway = since - side.lastSeenAt >= KNOCKOUT_BLANK_SEC;
   const lostStock = before !== null && percent === 0 && wasAway;
+  // Either the percent is lower, or it had time to climb past the old one: a
+  // new stock shows 0.0 for a while before anything can hit it.
+  const couldHideStock =
+    (before !== null && percent < before && wasAway) ||
+    (side.back !== null && side.back.shownSec >= NEW_STOCK_SHOWS_SEC);
   return {
     points: before === percent ? side.points : [...side.points, [since, percent]],
     knockouts: lostStock
@@ -146,8 +170,9 @@ function accept(side: SideWatch, since: number, at: number, percent: number): Si
     percent,
     candidate: null,
     shownAt: at,
-    missedStock:
-      side.missedStock || (before !== null && percent > 0 && percent < before && wasAway),
+    stayedUntil: at,
+    back: null,
+    missedStock: side.missedStock || (percent > 0 && couldHideStock),
   };
 }
 
@@ -159,6 +184,20 @@ function isConfirmed(side: SideWatch, candidate: Candidate): boolean {
   return !falls || newStock || candidate.lastAt - candidate.since >= FALL_HOLDS_SEC;
 }
 
+/** Notes that a meter has digits in it, readable or not. */
+function showing(side: SideWatch, other: SideWatch, at: number): SideWatch {
+  const goneSec = at - side.shownAt;
+  const flicker = goneSec <= FLICKER_SEC;
+  let { back } = side;
+  if (side.percent !== null && goneSec >= KNOCKOUT_BLANK_SEC) {
+    back = { shownSec: 0, alone: other.shownAt - side.shownAt >= OUTLIVES_SEC };
+  } else if (back && flicker) {
+    back = { ...back, shownSec: back.shownSec + goneSec };
+  }
+  const stayedUntil = flicker && side.stayedUntil === side.shownAt ? at : side.stayedUntil;
+  return { ...side, shownAt: at, stayedUntil, back };
+}
+
 function observeSide(
   before: SideWatch,
   other: SideWatch,
@@ -167,18 +206,13 @@ function observeSide(
   shows: boolean,
 ): SideWatch {
   if (!shows) return before;
-  const side = { ...before, shownAt: at };
+  const side = showing(before, other, at);
   if (percent === null) return side;
   if (percent === side.percent) {
-    // A stock lost at 0.0 comes back at 0.0. The other meter must have stayed
-    // up meanwhile, or the TV was only blocked from view.
-    const lostAtZero =
-      percent === 0 &&
-      at - before.shownAt >= KNOCKOUT_BLANK_SEC &&
-      other.shownAt - before.shownAt >= OUTLIVES_SEC;
-    return lostAtZero
+    // A stock lost at 0.0 comes back at 0.0.
+    return percent === 0 && side.back?.alone
       ? accept(side, at, at, percent)
-      : { ...side, lastSeenAt: at, candidate: null };
+      : { ...side, lastSeenAt: at, stayedUntil: at, candidate: null, back: null };
   }
 
   const previous = side.candidate;
@@ -221,6 +255,16 @@ function hidesTheEnd(pause: Pause | null, [a, b]: Sides<SideWatch>): boolean {
   );
 }
 
+/** Which meter outlived the other: 0, 1, or null when both went together. */
+function outliver(a: number, b: number): SideIndex | null {
+  if (Math.abs(a - b) <= OUTLIVES_SEC) return null;
+  return a > b ? 0 : 1;
+}
+
+/** Whether digits that lingered unread say otherwise about who went first. */
+const isOrderClear = ([a, b]: Sides<SideWatch>): boolean =>
+  outliver(a.lastSeenAt, b.lastSeenAt) === outliver(a.stayedUntil, b.stayedUntil);
+
 function close(watch: PercentWatch, match: MatchPercents, endSeen: boolean): PercentWatch {
   return {
     ...NEW_WATCH,
@@ -241,8 +285,11 @@ function begin(watch: PercentWatch, sides: Sides<SideWatch>): PercentWatch {
     const current = { ...fresh, interrupted: tooSoon };
     return { ...watch, sides, current, interrupted: tooSoon, closed: null };
   }
+  // At 0.0 before and after, there is no telling whether a stock was lost.
   const carryOn = (old: SideWatch, now: SideWatch): SideWatch =>
-    accept(old, now.points[0][0], now.lastSeenAt, now.percent ?? 0);
+    now.percent === old.percent
+      ? { ...old, lastSeenAt: now.lastSeenAt, shownAt: now.shownAt, stayedUntil: now.stayedUntil }
+      : accept(old, now.points[0][0], now.lastSeenAt, now.percent ?? 0);
   const resumed: Sides<SideWatch> = [
     carryOn(watch.closed[0], sides[0]),
     carryOn(watch.closed[1], sides[1]),
@@ -305,7 +352,9 @@ export function observe(
   const match = toMatch(sides, next.interrupted);
   if (next.blankSec < OVER_AFTER_SEC) return { ...next, current: match };
   const endSeen =
-    at - match.endedAt <= CLEAN_END_SEC && !hidesTheEnd(next.pause, sides);
+    at - match.endedAt <= CLEAN_END_SEC &&
+    !hidesTheEnd(next.pause, sides) &&
+    isOrderClear(sides);
   return close(next, match, endSeen);
 }
 
@@ -321,15 +370,11 @@ const NOTHING_KNOWN: StockSummary = { stocksLost: null, winner: null, stocksLeft
 export function summarise(match: MatchPercents): StockSummary {
   if (!match.endSeen) return NOTHING_KNOWN;
   const { sides } = match;
-  const outlived = sides[0].lastSeenAt - sides[1].lastSeenAt;
-  const bothOut = Math.abs(outlived) <= OUTLIVES_SEC;
+  const last = outliver(sides[0].lastSeenAt, sides[1].lastSeenAt);
   if (match.joinedLate || match.interrupted) {
-    return { ...NOTHING_KNOWN, winner: bothOut ? null : outlived > 0 ? 0 : 1 };
+    return { ...NOTHING_KNOWN, winner: last };
   }
-  const lost = (i: SideIndex) => {
-    const out = bothOut || (i === 0 ? outlived < 0 : outlived > 0);
-    return sides[i].knockouts.length + (out ? 1 : 0);
-  };
+  const lost = (i: SideIndex) => sides[i].knockouts.length + (last === i ? 0 : 1);
   const stocksLost: Sides<number> = [lost(0), lost(1)];
   // Someone has won only if exactly one side is out of stocks. Otherwise the
   // match was quit, or the TV was blocked and never came back.

@@ -284,11 +284,6 @@ export default function CapturePage() {
         const res = await readFrame(t, true);
         replayReadsRef.current.push({ t, screenType: res.screenType, match: res.match });
         failures = 0;
-        const next = Math.min(t + SAMPLE_INTERVAL_SEC, video.duration);
-        for (let p = t; p < next && runIdRef.current === runId; p += PERCENT_REPLAY_STEP_SEC) {
-          await seekTo(video, p);
-          samplePercents(p);
-        }
       } catch (err) {
         failures += 1;
         replayReadsRef.current.push({ t, error: messageOf(err) });
@@ -296,6 +291,16 @@ export default function CapturePage() {
           setProblem(`Replay stopped at ${formatClock(t)}: ${messageOf(err)}`);
           break;
         }
+      }
+      // Percents need no server, so they go on when a read above has failed.
+      const next = Math.min(t + SAMPLE_INTERVAL_SEC, video.duration);
+      try {
+        for (let p = t; p < next && runIdRef.current === runId; p += PERCENT_REPLAY_STEP_SEC) {
+          await seekTo(video, p);
+          samplePercents(p);
+        }
+      } catch (err) {
+        setProblem(`Percents skipped at ${formatClock(t)}: ${messageOf(err)}`);
       }
     }
     // Stopping early still leaves the reads so far to download.

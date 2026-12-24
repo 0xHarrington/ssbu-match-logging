@@ -173,6 +173,53 @@ describe('when nobody was watching', () => {
     expect(watch.current?.interrupted).toBe(false);
   });
 
+  it('leaves the count open when a stock may have gone by unread', () => {
+    const unread = (watch: PercentWatch, from: number, seconds: number) => {
+      let next = watch;
+      for (let i = 0; i < Math.round(seconds / STEP); i++) {
+        next = observe(next, from + i * STEP, [30, null], [true, true]);
+      }
+      return next;
+    };
+    // The right meter goes blank, returns unreadable, and is past 40 when read.
+    const blank = play([[2, 30, null]], during, 8);
+    const long = play([[2, 30, 47]], unread(blank, 10, 3), 13);
+    expect(long.current?.interrupted).toBe(true);
+    // A hit can hide a meter for as long, but then it is read at once.
+    const short = play([[2, 30, 47]], unread(blank, 10, 1.2), 11.2);
+    expect(short.current?.interrupted).toBe(false);
+  });
+
+  it('makes no claim when a meter was still showing after its last percent', () => {
+    let watch = during;
+    for (let i = 0; i < 40; i++) watch = observe(watch, 8 + i * STEP, [null, null], [false, true]);
+    expect(play([[6, null, null]], watch, 12).finished[0].endSeen).toBe(false);
+  });
+
+  it('still names the winner when digits linger without changing the order', () => {
+    const show = (watch: PercentWatch, from: number, seconds: number, right: number | null) => {
+      let next = watch;
+      for (let i = 0; i < Math.round(seconds / STEP); i++) {
+        next = observe(next, from + i * STEP, [null, right], [false, true]);
+      }
+      return next;
+    };
+    const watch = show(show(during, 8, 2, 40), 10, 2, null);
+    expect(play([[6, null, null]], watch, 12).finished[0].endSeen).toBe(true);
+  });
+
+  it('does not take digits that flash up on the results screen for a meter', () => {
+    const blank = play([[4, null, 40], [2, null, null]], during, 8);
+    const flash = observe(blank, 14, [null, null], [true, false]);
+    expect(play([[6, null, null]], flash, 14.1).finished[0].endSeen).toBe(true);
+  });
+
+  it('does not count a stock for a player still at 0.0 after a blocked TV', () => {
+    const watch = play([[2, 0, 0], [3, 0, 40], [8, null, null], [3, 0, 55]]);
+    expect(watch.finished).toHaveLength(0);
+    expect(watch.current?.sides[0].knockouts).toEqual([]);
+  });
+
   it('does not trust an end that came long after the last percent', () => {
     let watch = during;
     for (let i = 0; i < 80; i++) watch = observe(watch, 8 + i * STEP, [null, null], [true, true]);

@@ -7,7 +7,7 @@ interface PercentReadoutProps {
 }
 
 function noteFor(status: PercentStatus): string {
-  if (status.blurry) return 'Picture is out of focus, so percents are paused';
+  if (status.blurry) return 'Percents are paused: the picture is out of focus or the corners are off';
   if (status.found[0] && status.found[1]) return 'Reading percents';
   return status.current
     ? 'Lost sight of a damage meter. If this lasts, check the corners.'
