@@ -11,3 +11,5 @@ backend/spare data
 backend/*.csv
 backend/.env
 *.md
+# Session recordings: fly deploy would upload them with the build context
+data
