@@ -142,6 +142,11 @@ tier), a landing page, custom domain, privacy notes, then LAUNCH.md Phase 5
 
 ## 4. UX overhaul — Session command center SHIPPED 2026-07-14
 
+> Superseded in part 2026-12-23: the separate desktop/mobile Session trees below
+> (`SessionDesktop`, `session/mobile/`, the log rail, Log tab and bottom tab bar)
+> were replaced by one responsive page led by `LogCard`. Breakpoints live in
+> `frontend/src/hooks/layoutMode.ts`; see README § Features.
+
 The homepage was rebuilt from the couch-side logger into a **live session command
 center** (Claude Design handoff, "Smash Rivalry Redesign"). Gruvbox retained,
 elevated with a Space Grotesk / IBM Plex Mono type system.

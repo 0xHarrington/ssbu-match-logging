@@ -57,22 +57,25 @@ flowchart LR
 
 ## Features
 
-- **Session command center** (homepage): a live scoreboard for the current
-  session. On desktop, a sidebar-framed dashboard (the sidebar collapses to an
-  icon-only ribbon, persisted per browser) — cinematic VS scoreboard with each
-  player's session character roster as mini-icons, on-deck matchup history
-  (all-time / last-50 / this-session), session-scoped tiles, the match feed,
-  stages-this-session, a docked log rail, and a one-click session tearsheet.
-  On mobile, a tabbed phone app (Session / Log / Stats / History) with three
-  switchable hero directions (Scoreboard · Momentum sparkline · Tale of the
-  tape). Global all-time stats live on the Stats tab, keeping the homepage
+- **Session command center** (homepage): the log card comes first at every
+  window size, with the live session beside or below it. Its winner buttons
+  double as the scoreboard (fighter + session score), and the whole card fits in
+  the top ~305px so it stays visible above an iPad keyboard in Split View.
+  Layout follows the window, not the device (`hooks/layoutMode.ts`): compact
+  (<720px) stacks the card over Session / Tape / All-time / History tabs under a
+  slim top bar; medium (<1048px) puts the card beside those tabs with an icon
+  ribbon; wide shows the full dashboard — cinematic VS scoreboard with character
+  rosters, on-deck matchup history (all-time / last-50 / this-session), session
+  tiles, match feed, stages, and a one-click tearsheet. The sidebar expands from
+  1220px (choice persisted per browser). Resizing never drops a half-entered
+  match. Global all-time stats live on the All-time tab, keeping the homepage
   session-scoped. The UI is viewer-denominated: whoever logs in reads first
   everywhere, positive momentum/lead means they're ahead, and the brand accent
   takes their player color.
 - **Match logging**: fighter pickers pre-filled from the on-deck matchup, sticky
-  stage, winner + stocks, and a one-tap undo toast after each log; logging
+  stage, winner + stocks, and a one-tap undo in the log card's header; logging
   refreshes the dashboard in place (no full-page reload). Every fighter picker
-  (log rail, mobile log tab, match editors, capture confirm cards) lists that
+  (log card, match editors, capture confirm cards) lists that
   player's most-played fighters first — all-time pick counts from
   `/api/characters`, ties falling back to fighter-number order — so mains sit at
   the top instead of Mario
@@ -111,7 +114,7 @@ flowchart LR
   boot; every rewrite is atomic (temp file + fsync + `os.replace`), so a stop
   mid-write can't truncate the match file
 - **Dark UI**: Gruvbox palette, elevated with a Space Grotesk / IBM Plex Mono type
-  system; responsive shell (desktop sidebar / mobile bottom-tabs + drawer)
+  system; responsive shell (sidebar / icon ribbon / top bar + drawer)
 
 ## Live deployment (Fly.io)
 
@@ -191,15 +194,15 @@ backend/
   .env.example          # SITE_PASSWORD, DATA_DIR, FLASK_DEBUG
 frontend/src/
   App.tsx               # router (routes are code-split); wraps pages in AppShell
-  session/              # Session command center: SessionPage + Desktop/Mobile
-                        #   layouts, components/, mobile/, useLogForm, format,
+  session/              # Session command center: SessionPage, SessionDetails,
+                        #   components/ (LogCard…), narrow/, useLogForm, format,
                         #   characterOrder (per-player fighter picker ordering)
-  hooks/                # useLiveSession (derives the live session), useMediaQuery
+  hooks/                # useLiveSession (derives the live session), layoutMode, useMediaQuery
   lib/api.ts            # typed API client (new screens); lib/stages.ts stage map
   types.ts              # shared domain types for the redesign
   StatsPage / Session*  # dashboards, session views, tearsheets
   CharacterAnalytics/Detail.tsx
-  components/shell/     # AppShell (sidebar / bottom-tabs + drawer), nav icons
+  components/shell/     # AppShell (sidebar / ribbon / top bar + drawer), nav icons
   components/ui.tsx     # shared page primitives (PageColumn, Card, StatTile, TierBadge…)
   components/           # CharacterDisplay, PerformanceHeatmap, Feedback, dither/, stats/
 docs/DEPLOY.md          # Fly.io runbook
