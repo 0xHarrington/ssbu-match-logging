@@ -32,9 +32,9 @@ flowchart LR
   that POST need an `Origin` header.
 - **Data**: `DATA_DIR=/data` puts `game_results.csv` and `backups/` on the volume.
   The image never contains match data.
-- **Vision (optional)**: auto-capture (`/capture`, plans/010) needs the
+- **Vision (optional)**: auto-capture (`/capture`, plans/011) needs the
   `ANTHROPIC_API_KEY` secret. Without it the app runs normally and the vision
-  endpoints return 503. `VISION_MAX_CALLS_PER_DAY` (default 1500) caps daily
+  endpoints return 503. `VISION_MAX_CALLS_PER_DAY` (default 6000) caps daily
   spend; keyframes + extraction provenance land in `/data/vision/`, and pending
   confirm cards persist in `/data/vision_pending.json` across restarts.
 

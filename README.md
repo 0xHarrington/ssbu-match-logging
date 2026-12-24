@@ -85,15 +85,16 @@ flowchart LR
   delete and undo is recorded in an audit log (`edit_log.csv`). New logs are
   validated with the same rules (roster, stage list, winner, stocks 1–3); bad
   input gets a 400 and writes nothing
-- **Auto capture (V0)**: prop a phone facing the TV on `/capture` and matches
-  log themselves — a client-side keyframe detector fires on static screens
-  (stage select, results), Claude Haiku vision reads them server-side, and each
-  match comes back as a one-tap confirm card. Humans confirm; nothing is
-  written without approval. Requires the `ANTHROPIC_API_KEY` secret; costs
-  roughly $0.20–0.60 per session. Pending confirm cards survive a restart or
-  deploy (`DATA_DIR/vision_pending.json`), and a double tap on Confirm logs the
-  match once (the second request gets 409). Design + escalation path (local CV,
-  damage time series) in `docs/ROADMAP.md` §6
+- **Auto capture**: prop a phone or iPad sideways facing the TV on `/capture`,
+  drag four rings onto the TV's corners, and it reads the game every 5 seconds.
+  Each frame is straightened on the device. On the server Claude Haiku vision
+  reads the screen, names and fighters, and a local colour matcher names the
+  stage. Each finished match pops a confirm card; nothing is logged until you
+  approve it. Games thrown within about 30 seconds are skipped. Pending cards survive a server restart or deploy
+  (`DATA_DIR/vision_pending.json`), and a double tap on Confirm logs the match
+  once. "Replay a video" runs a recording through the same code without logging
+  anything and exports the reads as JSON. Requires the `ANTHROPIC_API_KEY`
+  secret. Next steps are in `plans/011-live-continuous-monitor.md`.
 - **Session tracking**: games auto-group into sessions (a 4+ hour gap starts a
   new one)
 - **Statistics dashboard**: H2H hero, win rates, streaks, recent form, advanced
@@ -189,7 +190,12 @@ backend/
   routes_matches.py     # log/undo/edit/delete matches, match list, core stats
   routes_players.py     # characters + per-player (/api/users/<name>/…) endpoints
   routes_sessions.py    # sessions, head-to-head, advanced metrics, tearsheet data
-  vision.py             # auto-capture: keyframe extraction + pending confirm queue
+  vision.py             # auto-capture: frame extraction + pending confirm queue
+  vision_prompt.py      # auto-capture: prompts and output schemas
+  stage_matcher.py      # auto-capture: stage from scenery colours + platform heights
+  stage_refs.npz        # labelled 16x9 thumbnails the matcher compares against
+  match_tracker.py      # auto-capture: match start/end, stage voting, thrown games
+  tools/                # build stage_refs.npz; score a recorded session
   characters.json       # character roster / metadata
   game_results.csv      # match store (dev; on the Fly volume in prod)
   .env.example          # SITE_PASSWORD, DATA_DIR, FLASK_DEBUG

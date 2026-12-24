@@ -19,10 +19,10 @@ follow-ups** that never blocked the merge.
 
 - [x] `limit` lower-bound clamp in `GET /api/matches`: fixed in the
       2026-12-08 batch (U4).
-- [ ] Auto-logging V0 live-fire tuning (plan 010 step 6): run a real session
-      against prod with the propped phone; tune the keyframe-stability and
-      extraction-confidence thresholds. Requires a human session — not
-      delegable.
+- [x] Auto-logging V0 live-fire tuning (plan 010 step 6): dropped 2026-12-23.
+      The one live run (2026-07-30) produced four frames and no match, and the
+      stillness trigger it would have tuned is replaced by continuous sampling
+      (`plans/011-live-continuous-monitor.md`).
 - [ ] Pre-existing pandas `FutureWarning` in `_assign_missing_session_ids`
       (string assigned into an all-NaN float column) — fold into the P2 SQLite
       migration, not worth a standalone fix.
