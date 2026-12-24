@@ -1,6 +1,13 @@
-"""The recorded-session scorer (plans/011 step 1), with no model calls."""
+"""The recorded-session scorer (plans/011), with no model calls."""
 
-from tools.score_session import Read, judge, read_frames, report, track
+from tools.score_session import (
+    Read,
+    judge,
+    read_frames,
+    report,
+    report_cards,
+    track,
+)
 
 TRUTH = [
     {"n": 1, "startS": 10, "endS": 30, "stage": "Smashville"},
@@ -90,3 +97,51 @@ def test_reads_are_cached_and_failures_reported(tmp_path):
     assert len(calls) == 4 and errors == []
     assert sorted(r.second for r in reads) == [0, 5, 10]
     assert {r.stage for r in reads} == {"Smashville"}
+
+
+LOGGED = {
+    "n": 1,
+    "startS": 10,
+    "endS": 40,
+    "stage": "Smashville",
+    "winner": "Matt",
+    "loggedWinner": "Matt",
+    "loggedStocks": 2,
+    "loggedMatt": "Captain Falcon",
+    "loggedShayne": "Snake",
+}
+
+
+def named_match(winner_side: str | None) -> list[Read]:
+    fighters = {"left": "Captain Falcon", "right": "Snake"}
+    play = [
+        Read(s, "gameplay", "Smashville", "wimwam", "Shayne", None, fighters)
+        for s in range(10, 41, 5)
+    ]
+    after = [Read(s, "results", None, None, None, winner_side) for s in (45, 50, 55)]
+    return [*idle(0, 5), *play, *after, *idle(60, 80)]
+
+
+def test_cards_are_compared_field_by_field(capsys):
+    verdicts, _ = judge(track(named_match("left")), [LOGGED])
+    assert not report_cards(verdicts), "no icons, so the stocks stay blank"
+    out = capsys.readouterr().out
+    assert "winner: 1 right, 0 blank, 0 wrong" in out
+    assert "stocksRemaining: 0 right, 1 blank, 0 wrong" in out
+    assert "mattCharacter: 1 right" in out and "shayneCharacter: 1 right" in out
+    assert "card 20s after play" in out
+
+
+def test_a_wrong_card_fails_the_gate_and_a_missing_one_is_blank(capsys):
+    verdicts, _ = judge(track(named_match("right")), [LOGGED])
+    assert not report_cards(verdicts)
+    assert "wrong winner in match 1: Shayne for Matt" in capsys.readouterr().out
+    verdicts, _ = judge([], [LOGGED])
+    assert not report_cards(verdicts)
+    assert "no card" in capsys.readouterr().out
+
+
+def test_unlogged_matches_have_no_card_to_compare(capsys):
+    verdicts, _ = judge(track(named_match("left")), [TRUTH[0]])
+    assert not report_cards(verdicts)
+    assert "no logged matches" in capsys.readouterr().out

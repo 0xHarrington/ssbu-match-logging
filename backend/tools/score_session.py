@@ -1,9 +1,10 @@
-"""Score stage detection on a recorded session against a truth table.
+"""Score a recorded session against a truth table: stages, then confirm cards.
 
-Reads every saved frame with the code the app uses and compares each match with
-the truth. A match's own frames are left out of the stage references while it is
-being scored. Reads are cached per prompt, model and reference file, so a re-run
-costs nothing. See plans/011 for how the frames and the truth table are made.
+Reads every saved frame with the code the app uses and compares each match, and
+the card it would have shown, with the truth. A match's own frames are left out
+of the stage references while it is being scored. Reads are cached per prompt,
+model and reference file, so a re-run costs nothing. See plans/011 for how the
+frames and the truth table are made.
 
     ANTHROPIC_API_KEY=... python tools/score_session.py FRAMES_DIR TRUTH.json
 """
@@ -18,13 +19,14 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from match_tracker import MatchView, StageTracker  # noqa: E402
+from match_card import build_card, sight  # noqa: E402
+from match_tracker import GAMEPLAY, MatchTracker, MatchView  # noqa: E402
 from stage_matcher import (  # noqa: E402
     BATTLEFIELD,
     REFS_PATH,
@@ -32,11 +34,26 @@ from stage_matcher import (  # noqa: E402
     StageMatcher,
     StageReader,
 )
+from stock_reader import Strip, icon_strips  # noqa: E402
 from vision import VISION_MODEL, VisionExtractor  # noqa: E402
-from vision_prompt import PLATFORM_PROMPT, build_prompt  # noqa: E402
+from vision_prompt import (  # noqa: E402
+    FIGHTER_PROMPT,
+    PLATFORM_PROMPT,
+    build_prompt,
+)
 
 WORKERS = 24
 MAX_FAILED_READS = 0.02
+# Live, the fighter check stops once settled, which takes two or three reads.
+FIGHTER_SECONDS = 45
+# Card field -> what the truth table calls it.
+CARD_FIELDS = {
+    "winner": "winner",
+    "stocksRemaining": "loggedStocks",
+    "mattCharacter": "loggedMatt",
+    "shayneCharacter": "loggedShayne",
+}
+GATE = 0.95
 
 
 @dataclass(frozen=True)
@@ -44,6 +61,10 @@ class Read:
     second: int
     screen_type: str
     stage: str | None
+    left_tag: str | None = None
+    right_tag: str | None = None
+    winner_side: str | None = None
+    fighters: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -54,7 +75,9 @@ class SeenMatch:
     confirmed: bool
     confirmed_stages: tuple[str, ...]
     first_confirmed: int | None
-    skipped: bool
+    skipped: str | None
+    card: Mapping[str, Any] | None = None
+    card_at: int | None = None
 
 
 @dataclass(frozen=True)
@@ -78,19 +101,36 @@ class Verdict:
         return "right" if match.confirmed else "unconfirmed"
 
 
-def track(reads: Iterable[Read]) -> list[SeenMatch]:
+def track(
+    reads: Iterable[Read],
+    icons_at: Callable[[int], Mapping[str, Strip]] = lambda _: {},
+) -> list[SeenMatch]:
     """Run reads through the live tracker and list the matches it saw."""
-    tracker = StageTracker()
+    tracker = MatchTracker()
     seen: dict[int, SeenMatch] = {}
     for read in sorted(reads, key=lambda r: r.second):
         now = tracker.current("score")
         settled = now.in_match and now.stage_confirmed
         # Live, the platform check stops once the stage is confirmed.
         unasked = settled and read.stage in (BATTLEFIELD, SMALL_BATTLEFIELD)
-        stage = None if unasked else read.stage
-        view = tracker.observe("score", read.screen_type, stage)
-        if read.screen_type == "gameplay":
+        known = now.in_match and now.fighters_settled
+        sighting = sight(
+            read,
+            stage=None if unasked else read.stage,
+            fighters={} if known else read.fighters,
+            icons=icons_at(read.second),
+        )
+        view, ended = tracker.observe("score", sighting)
+        if read.screen_type == GAMEPLAY:
             seen[view.number] = _extend(seen.get(view.number), view, read.second)
+        elif view.number in seen:
+            seen[view.number] = replace(seen[view.number], skipped=view.skipped)
+        if ended:
+            # Nobody flips the switch between matches, so assume it is wrong
+            # unless the names were read: "players" then shows up as unsure.
+            card = build_card(ended, "score", assumed_matt_side="left")
+            match = seen[ended.number]
+            seen[ended.number] = replace(match, card=card, card_at=read.second)
     return list(seen.values())
 
 
@@ -107,7 +147,7 @@ def _extend(match: SeenMatch | None, view: MatchView, second: int) -> SeenMatch:
         confirmed=view.stage_confirmed,
         confirmed_stages=stages,
         first_confirmed=first,
-        skipped=view.too_short,
+        skipped="short" if view.too_short else None,
     )
 
 
@@ -173,8 +213,44 @@ def report(verdicts: list[Verdict], phantom: list[SeenMatch]) -> bool:
     print(f"{counts['skipped']}/{thrown} throwaways skipped")
     if waits:
         print(f"confirmed after {waits[len(waits) // 2]}s median, {waits[-1]}s worst")
-    passed = share >= 0.95 and not counts["wrong"] and counts["skipped"] == thrown
-    print("GATE PASSED" if passed else "GATE FAILED")
+    passed = share >= GATE and not counts["wrong"] and counts["skipped"] == thrown
+    print("STAGE GATE PASSED" if passed else "STAGE GATE FAILED")
+    return passed
+
+
+def report_cards(verdicts: list[Verdict]) -> bool:
+    """Compare each confirm card with the logged row it should have become."""
+    logged = [v for v in verdicts if v.truth.get("loggedWinner")]
+    if not logged:
+        print("no logged matches to compare cards with")
+        return False
+    outcomes: dict[str, Counter[str]] = {name: Counter() for name in CARD_FIELDS}
+    both = 0
+    waits: list[int] = []
+    for v in logged:
+        card = next((m.card for m in v.seen if m.card), None)
+        results = {}
+        for name, column in CARD_FIELDS.items():
+            got, want = card[name] if card else None, v.truth[column]
+            results[name] = (
+                "blank" if got is None else "right" if got == want else "wrong"
+            )
+            outcomes[name][results[name]] += 1
+            if results[name] != "right":
+                detail = card["reading"] if card else "no card"
+                print(f"  {results[name]:5} {name} in match {v.truth['n']}: ", end="")
+                print(f"{got} for {want} ({detail})")
+        both += results["winner"] == results["stocksRemaining"] == "right"
+        waits += [m.card_at - v.truth["endS"] for m in v.seen if m.card_at]
+    for name, c in outcomes.items():
+        print(f"{name}: {c['right']} right, {c['blank']} blank, {c['wrong']} wrong")
+    print(f"winner and stocks: {both}/{len(logged)} ({both / len(logged):.1%})")
+    if waits:
+        waits.sort()
+        print(f"card {waits[len(waits) // 2]}s after play, {waits[-1]}s at worst")
+    wrong = sum(c["wrong"] for c in outcomes.values())
+    passed = both / len(logged) >= GATE and not wrong
+    print("CARD GATE PASSED" if passed else "CARD GATE FAILED")
     return passed
 
 
@@ -202,13 +278,29 @@ def main() -> int:
                 return f"{truth['video']}#{m['n']}"
         return None
 
-    def read_one(second: int, jpeg: bytes) -> Read:
-        screen = extractor.extract(jpeg).screen_type
-        playing = screen == "gameplay"
-        stage = reader.read(jpeg, skip_source=source(second)) if playing else None
-        return Read(second, screen, stage)
+    def opening(second: int) -> bool:
+        return any(
+            0 <= second - m["startS"] <= FIGHTER_SECONDS for m in truth["matches"]
+        )
 
-    recipe = VISION_MODEL + build_prompt(names) + PLATFORM_PROMPT
+    def read_one(second: int, jpeg: bytes) -> Read:
+        seen = extractor.extract(jpeg)
+        playing = seen.screen_type == GAMEPLAY
+        named = playing and seen.left_tag and seen.right_tag
+        return Read(
+            second,
+            seen.screen_type,
+            reader.read(jpeg, skip_source=source(second)) if playing else None,
+            seen.left_tag,
+            seen.right_tag,
+            seen.winner_side,
+            extractor.fighters(jpeg) if named and opening(second) else {},
+        )
+
+    def icons_at(second: int) -> Mapping[str, Strip]:
+        return icon_strips((args.frames / f"{second:05d}.jpg").read_bytes())
+
+    recipe = VISION_MODEL + build_prompt() + PLATFORM_PROMPT + FIGHTER_PROMPT
     version = hashlib.sha256(recipe.encode() + REFS_PATH.read_bytes()).hexdigest()[:8]
     reads, errors = read_frames(
         frames, read_one, args.truth.with_suffix(f".reads-{version}.jsonl")
@@ -221,7 +313,11 @@ def main() -> int:
         return 2
     last = max(int(f.stem) for f in frames)
     matches = [m for m in truth["matches"] if m["endS"] <= last]
-    return 0 if report(*judge(track(reads), matches)) else 1
+    verdicts, phantom = judge(track(reads, icons_at), matches)
+    # A match the recording cuts off has no ending to read.
+    whole = [v for v in verdicts if v.truth["endS"] < last]
+    gates = [report(verdicts, phantom), report_cards(whole)]
+    return 0 if all(gates) else 1
 
 
 if __name__ == "__main__":

@@ -1,17 +1,18 @@
-"""Auto-logging: phone frames -> Claude Haiku vision extraction.
+"""Auto-logging: phone frames -> a confirm card per match.
 
 Started as plans/010, extended by plans/011. The /capture page straightens the
 TV picture and POSTs a frame every few seconds. Each frame gets one Haiku
-structured-output call that classifies the screen and extracts match fields.
-StageReader (stage_matcher.py) names the stage from the scenery, StageTracker
-(match_tracker.py) finds where matches start and end and votes on the stage,
-and MatchAssembler turns a results frame into a pending match, which
-the phone confirms before anything touches the CSV (via the existing
-GameDataManager.add_game path — the CSV schema is untouched by this module).
+structured-output call that classifies the screen and reads the names and the
+places. Three readers add to it during play: StageReader (stage_matcher.py)
+names the stage from the scenery, stock_reader.py cuts out the stock icons, and
+a second Haiku call names the fighters from their portraits. MatchTracker
+(match_tracker.py) gathers this per match and reports a match once it is over,
+and match_card.py turns that into a pending match, which the phone confirms
+before anything touches the CSV (via the existing GameDataManager.add_game path;
+the CSV schema is untouched by this module).
 
 Provenance (frames + extractions + human confirm/edit/discard actions) is
-appended to DATA_DIR/vision/log.jsonl with keyframes saved alongside; that
-corpus is the labeled training set for the V1 local-CV swap.
+appended to DATA_DIR/vision/log.jsonl with keyframes saved alongside.
 """
 
 from __future__ import annotations
@@ -20,7 +21,6 @@ import base64
 import json
 import logging
 import os
-import re
 import threading
 import time
 import uuid
@@ -30,14 +30,18 @@ from typing import Any
 
 from flask import Blueprint, jsonify, request, send_from_directory
 
-from match_tracker import MatchView, StageTracker
+from match_card import METER_SCREENS, build_card, sight, slug
+from match_tracker import GAMEPLAY, MatchTracker, Sighting
 from stage_matcher import Platform, StageMatcher, StageReader
+from stock_reader import Strip, icon_strips, portraits
 from vision_prompt import (
     CANONICAL_STAGES,
     EXTRACTION_SCHEMA,
+    FIGHTER_PROMPT,
     PLATFORM_PROMPT,
     PLATFORM_SCHEMA,
     build_prompt,
+    fighter_schema,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,7 +52,6 @@ MAX_CALLS_PER_DAY = int(os.environ.get("VISION_MAX_CALLS_PER_DAY", "6000"))
 MAX_FRAME_BYTES = 4 * 1024 * 1024
 MAX_SAVED_FRAMES = 2000
 FRAME_PRUNE_BATCH = 200
-DUPLICATE_WINDOW_SECONDS = 180
 PENDING_TTL_SECONDS = 30 * 60
 
 # Gameplay frames kept per match as training data for a local stage reader.
@@ -61,18 +64,10 @@ class FrameExtraction:
 
     screen_type: str
     stage: str | None = None
-    left_character: str | None = None
-    right_character: str | None = None
     winner_side: str | None = None
-    winner_stocks_remaining: int | None = None
     left_tag: str | None = None
     right_tag: str | None = None
     confidence: float = 0.0
-
-
-def _slug(value: str) -> str:
-    """Case/punctuation-insensitive key for name matching."""
-    return re.sub(r"[^a-z0-9]", "", value.lower())
 
 
 def normalize_name(raw: str | None, canonical: list[str]) -> tuple[str | None, bool]:
@@ -83,8 +78,8 @@ def normalize_name(raw: str | None, canonical: list[str]) -> tuple[str | None, b
     """
     if raw is None or not raw.strip():
         return None, False
-    by_slug = {_slug(name): name for name in canonical}
-    hit = by_slug.get(_slug(raw))
+    by_slug = {slug(name): name for name in canonical}
+    hit = by_slug.get(slug(raw))
     if hit is not None:
         return hit, True
     return raw.strip(), False
@@ -159,153 +154,24 @@ class VisionExtractor:
         data = self._ask(jpeg_bytes, PLATFORM_PROMPT, PLATFORM_SCHEMA)
         return [Platform(**p) for p in data["platforms"]]
 
+    def fighters(self, jpeg_bytes: bytes) -> dict[str, str]:
+        """The fighter on each side. Raises on API failure."""
+        roster = self._known_characters()
+        if not roster:
+            return {}
+        return self._ask(portraits(jpeg_bytes), FIGHTER_PROMPT, fighter_schema(roster))
+
     def extract(self, jpeg_bytes: bytes) -> FrameExtraction:
         """Classify + extract one keyframe. Raises on API failure."""
-        data = self._ask(
-            jpeg_bytes, build_prompt(self._known_characters()), EXTRACTION_SCHEMA
-        )
+        data = self._ask(jpeg_bytes, build_prompt(), EXTRACTION_SCHEMA)
         return FrameExtraction(
             screen_type=data.get("screen_type", "other"),
             stage=data.get("stage"),
-            left_character=data.get("left_character"),
-            right_character=data.get("right_character"),
             winner_side=data.get("winner_side"),
-            winner_stocks_remaining=data.get("winner_stocks_remaining"),
             left_tag=data.get("left_tag"),
             right_tag=data.get("right_tag"),
             confidence=float(data.get("confidence") or 0.0),
         )
-
-
-@dataclass
-class _CaptureState:
-    pending_stage: str | None = None
-    last_result_key: tuple[Any, ...] | None = None
-    last_result_at: float = 0.0
-
-
-class MatchAssembler:
-    """Pairs stage-select and results keyframes into pending matches.
-
-    Keyed by capture session (one propped phone = one key). Consecutive
-    results frames of the same match are deduplicated within a time window so
-    a lingering results screen doesn't queue the same match twice.
-    """
-
-    def __init__(
-        self,
-        known_characters: Callable[[], list[str]],
-        now: Callable[[], float] = time.time,
-    ) -> None:
-        self._known_characters = known_characters
-        self._now = now
-        self._states: dict[str, _CaptureState] = {}
-        self._lock = threading.Lock()
-
-    @staticmethod
-    def _tag_side(extraction: FrameExtraction, player: str) -> str | None:
-        """Which side a player's nametag appears on, if identifiable."""
-        target = _slug(player)
-        for side, tag in (
-            ("left", extraction.left_tag),
-            ("right", extraction.right_tag),
-        ):
-            if tag and target in _slug(tag):
-                return side
-        return None
-
-    def handle(
-        self,
-        capture_session_id: str,
-        matt_side: str,
-        extraction: FrameExtraction,
-        played_stage: str | None = None,
-    ) -> dict[str, Any] | None:
-        """Feed one extraction; returns pending-match fields on a new result.
-
-        `played_stage` is the stage confirmed from gameplay. It wins over the
-        stage-select highlight, which may only be where the cursor was.
-        """
-        with self._lock:
-            state = self._states.setdefault(capture_session_id, _CaptureState())
-
-            if extraction.screen_type == "stage_select" and extraction.stage:
-                stage, _ = normalize_name(extraction.stage, CANONICAL_STAGES)
-                state.pending_stage = stage
-                return None
-
-            if extraction.screen_type != "results":
-                return None
-
-            if not (
-                extraction.left_character
-                and extraction.right_character
-                and extraction.winner_side in ("left", "right")
-            ):
-                logger.info(
-                    "vision: results frame missing fields (chars=%s/%s winner=%s)",
-                    extraction.left_character,
-                    extraction.right_character,
-                    extraction.winner_side,
-                )
-                return None
-
-            # Nametags, when readable, override the manual port toggle.
-            side = self._tag_side(extraction, "matt") or matt_side
-            if self._tag_side(extraction, "shayne") == side:
-                side = matt_side  # contradictory tags -> trust the toggle
-
-            known = self._known_characters()
-            needs_review: list[str] = []
-            left_char, left_ok = normalize_name(extraction.left_character, known)
-            right_char, right_ok = normalize_name(extraction.right_character, known)
-            if not left_ok:
-                needs_review.append("left_character")
-            if not right_ok:
-                needs_review.append("right_character")
-
-            if side == "left":
-                matt_char, shayne_char = left_char, right_char
-                winner = "Matt" if extraction.winner_side == "left" else "Shayne"
-            else:
-                matt_char, shayne_char = right_char, left_char
-                winner = "Matt" if extraction.winner_side == "right" else "Shayne"
-
-            stage = played_stage or state.pending_stage
-            if stage is None and extraction.stage:
-                stage, stage_ok = normalize_name(extraction.stage, CANONICAL_STAGES)
-                if not stage_ok:
-                    needs_review.append("stage")
-            if stage is None:
-                needs_review.append("stage")
-
-            stocks = extraction.winner_stocks_remaining
-            if stocks is not None and not 1 <= stocks <= 3:
-                stocks = None
-            if stocks is None:
-                needs_review.append("stocksRemaining")
-
-            key = (matt_char, shayne_char, winner)
-            now = self._now()
-            if (
-                state.last_result_key == key
-                and now - state.last_result_at < DUPLICATE_WINDOW_SECONDS
-            ):
-                state.last_result_at = now
-                return None
-            state.last_result_key = key
-            state.last_result_at = now
-            state.pending_stage = None  # consumed by this match
-
-            return {
-                "shayneCharacter": shayne_char,
-                "mattCharacter": matt_char,
-                "winner": winner,
-                "stocksRemaining": stocks,
-                "stage": stage,
-                "confidence": extraction.confidence,
-                "needsReview": needs_review,
-            }
 
 
 class PendingQueue:
@@ -510,8 +376,7 @@ class VisionService:
 
     extractor: VisionExtractor
     stages: StageReader
-    assembler: MatchAssembler
-    tracker: StageTracker
+    tracker: MatchTracker
     queue: PendingQueue
     store: VisionStore
     budget: DailyBudget
@@ -546,8 +411,7 @@ def create_vision_service(
             os.environ.get("ANTHROPIC_API_KEY"), known_characters
         ),
         stages=StageReader(StageMatcher.load(), find_platforms),
-        assembler=MatchAssembler(known_characters),
-        tracker=StageTracker(),
+        tracker=MatchTracker(),
         queue=PendingQueue(
             path=os.path.join(data_dir, "vision_pending.json"),
             atomic_replace=atomic_replace,
@@ -556,16 +420,48 @@ def create_vision_service(
         budget=DailyBudget(),
     )
 
-    def see_stage(
-        capture_session_id: str, screen_type: str, jpeg_bytes: bytes
-    ) -> MatchView:
-        """Track this frame. Paid platform checks stop once the stage is known."""
+    def find_fighters(jpeg_bytes: bytes) -> dict[str, str]:
+        if not service.budget.try_spend():
+            return {}
+        try:
+            return service.extractor.fighters(jpeg_bytes)
+        except Exception as e:  # one lost vote; the next frame asks again
+            logger.warning(f"vision: fighter check failed: {e}")
+            return {}
+
+    def find_icons(jpeg_bytes: bytes) -> dict[str, Strip]:
+        try:
+            return icon_strips(jpeg_bytes)
+        except OSError as e:  # not a readable picture
+            logger.warning(f"vision: could not cut out the stock icons: {e}")
+            return {}
+
+    def look(
+        capture_session_id: str, extraction: FrameExtraction, jpeg_bytes: bytes
+    ) -> Sighting:
+        """Read the rest of the frame. Paid checks stop once they are settled."""
+        if extraction.screen_type not in METER_SCREENS:
+            stage, known = normalize_name(extraction.stage, CANONICAL_STAGES)
+            picked = known and extraction.screen_type == "stage_select"
+            return sight(extraction, stage=stage if picked else None)
+        icons = find_icons(jpeg_bytes)
+        if extraction.screen_type != GAMEPLAY:
+            return sight(extraction, icons=icons)
         now = service.tracker.current(capture_session_id)
-        settled = now.in_match and now.stage_confirmed
-        stage = None
-        if screen_type == "gameplay":
-            stage = service.stages.read(jpeg_bytes, check_platforms=not settled)
-        return service.tracker.observe(capture_session_id, screen_type, stage)
+        stage_known = now.in_match and now.stage_confirmed
+        fighters_known = now.in_match and now.fighters_settled
+        meters_visible = extraction.left_tag and extraction.right_tag
+        return sight(
+            extraction,
+            stage=service.stages.read(jpeg_bytes, check_platforms=not stage_known),
+            fighters=(
+                find_fighters(jpeg_bytes)
+                if meters_visible and not fighters_known
+                else None
+            ),
+            icons=icons,
+            picture=jpeg_bytes,
+        )
 
     bp = Blueprint("vision", __name__, url_prefix="/api/vision")
     # send_from_directory needs an absolute path when the app cwd differs.
@@ -617,23 +513,22 @@ def create_vision_service(
                 502,
             )
 
-        match = see_stage(capture_session_id, extraction.screen_type, jpeg_bytes)
+        match, ended = service.tracker.observe(
+            capture_session_id, look(capture_session_id, extraction, jpeg_bytes)
+        )
+        card = build_card(ended, capture_session_id, matt_side) if ended else None
         item: dict[str, Any] | None = None
         frame_name: str | None = None
-        thrown = match.too_short and extraction.screen_type == "results"
-        if not dry_run and not thrown:
-            pending = service.assembler.handle(
-                capture_session_id,
-                matt_side,
-                extraction,
-                played_stage=match.stage if match.stage_confirmed else None,
-            )
+        if not dry_run:
             if extraction.screen_type in ("stage_select", "results") or (
-                extraction.screen_type == "gameplay"
+                extraction.screen_type == GAMEPLAY
                 and match.gameplay_reads <= GAMEPLAY_FRAMES_SAVED_PER_MATCH
             ):
                 frame_name = service.store.save_frame(jpeg_bytes)
-            item = service.queue.add(pending, frame_name) if pending else None
+            if ended and card:
+                # The last frame with both meters: names, fighters and stocks.
+                shot = service.store.save_frame(ended.picture or jpeg_bytes)
+                item = service.queue.add(card, shot)
         service.store.log(
             {
                 "type": "keyframe",
@@ -643,6 +538,7 @@ def create_vision_service(
                 "frame": frame_name,
                 "extraction": asdict(extraction),
                 "match": match.to_json(),
+                "card": card,
                 "pendingId": item["id"] if item else None,
             }
         )
@@ -651,6 +547,7 @@ def create_vision_service(
                 "success": True,
                 "screenType": extraction.screen_type,
                 "match": match.to_json(),
+                "card": card,
                 "pendingCount": len(service.queue),
                 "callsToday": service.budget.spent_today,
             }
@@ -730,6 +627,7 @@ def create_vision_service(
                         "stage",
                         "confidence",
                         "needsReview",
+                        "reading",
                     )
                 },
                 "final": payload,
