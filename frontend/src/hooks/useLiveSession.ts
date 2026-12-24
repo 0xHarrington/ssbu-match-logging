@@ -1,14 +1,15 @@
 // useLiveSession — the data brain of the Session dashboard.
 //
-// Run pips, a momentum sparkline, stage splits, and the on-deck matchup's
-// history aren't backed by a single endpoint. This hook chains the
-// live-session routes and derives all of it client-side:
+// Run pips, a momentum sparkline, and stage splits aren't backed by a single
+// endpoint. This hook chains the live-session routes and derives all of it
+// client-side:
 //
 //   /api/sessions/current            -> session_id + is_active
-//   /api/sessions/<id>               -> authoritative score + this-session matchups
+//   /api/sessions/<id>               -> authoritative score
 //   /api/matches?session_id=<id>     -> ordered match list (pips, momentum, streak)
 //   /api/sessions                    -> ordinal + duration for the meta line
-//   /matchup_stats?...&recent_n=50   -> on-deck matchup all-time + last-50 record
+//
+// The matchup record follows the log card's picks instead: see useMatchup.
 //
 // Everything is recomputed on refresh() (called after a log/edit/undo).
 
@@ -16,7 +17,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getCurrentSession,
   getMatches,
-  getMatchupStats,
   getSession,
   getSessions,
 } from '../lib/api';
@@ -31,18 +31,10 @@ export interface StageSplit {
   mattWins: number;
 }
 
-export interface MatchupRecord {
-  games: number;
-  shayneWins: number;
-  mattWins: number;
-}
-
-export interface OnDeckMatchup {
+/** The fighters in the most recent game. */
+export interface LastFighters {
   shayneChar: string;
   mattChar: string;
-  allTime: MatchupRecord | null;
-  last50: MatchupRecord | null;
-  thisSession: MatchupRecord | null;
 }
 
 export interface CharacterSessionUsage {
@@ -79,9 +71,9 @@ export interface LiveSession {
   stages: StageSplit[];
   /** Every character each player has used this session, most-played first. */
   roster: SessionRoster;
-  /** The characters in the most recent game — always populated when a
-   *  LiveSession exists (there's always at least one match). */
-  onDeck: OnDeckMatchup;
+  /** Seeds the log form; always populated when a LiveSession exists (there's
+   *  always at least one match). */
+  lastFighters: LastFighters;
 }
 
 export interface UseLiveSessionResult {
@@ -230,35 +222,6 @@ export function useLiveSession(): UseLiveSessionResult {
           momentum.push(lead);
         }
 
-        // On-deck matchup = the characters in the most recent game.
-        const newest = matches[0];
-        const shayneChar = newest.shayne_character;
-        const mattChar = newest.matt_character;
-
-        const thisSessionMU = session.matchup_stats.find(
-          (mu) => mu.shayne_character === shayneChar && mu.matt_character === mattChar,
-        );
-
-        let allTime: MatchupRecord | null = null;
-        let last50: MatchupRecord | null = null;
-        try {
-          const mu = await getMatchupStats(shayneChar, mattChar, 50);
-          allTime = {
-            games: mu.total_games,
-            shayneWins: mu.shayne_wins,
-            mattWins: mu.matt_wins,
-          };
-          if (mu.recent_n) {
-            last50 = {
-              games: mu.recent_n.games,
-              shayneWins: mu.recent_n.shayne_wins,
-              mattWins: mu.recent_n.matt_wins,
-            };
-          }
-        } catch {
-          /* matchup endpoint failure is non-fatal — card just hides those columns */
-        }
-
         const summary = sessions.find((s) => s.session_id === sessionId);
         const sorted = [...sessions].sort((a, b) => a.start_time.localeCompare(b.start_time));
         const ordinalIdx = sorted.findIndex((s) => s.session_id === sessionId);
@@ -279,18 +242,9 @@ export function useLiveSession(): UseLiveSessionResult {
           currentRun: computeCurrentRun(matches),
           stages: deriveStageSplits(matches),
           roster: deriveRoster(matches),
-          onDeck: {
-            shayneChar,
-            mattChar,
-            allTime,
-            last50,
-            thisSession: thisSessionMU
-              ? {
-                  games: thisSessionMU.total_games,
-                  shayneWins: thisSessionMU.shayne_wins,
-                  mattWins: thisSessionMU.matt_wins,
-                }
-              : null,
+          lastFighters: {
+            shayneChar: matches[0].shayne_character,
+            mattChar: matches[0].matt_character,
           },
         };
 

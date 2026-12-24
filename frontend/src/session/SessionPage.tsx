@@ -69,12 +69,12 @@ export default function SessionPage() {
     [refresh],
   );
 
-  // Seeds the form's initial characters/stage from the on-deck matchup.
+  // Seeds the form's initial characters/stage from the most recent game.
   const onDeckSeed: OnDeckSeed | null = useMemo(() => {
-    if (!live?.onDeck) return null;
+    if (!live) return null;
     return {
-      shayneChar: live.onDeck.shayneChar,
-      mattChar: live.onDeck.mattChar,
+      shayneChar: live.lastFighters.shayneChar,
+      mattChar: live.lastFighters.mattChar,
       stage: live.matches[0]?.stage ?? '',
     };
   }, [live]);
@@ -119,6 +119,8 @@ export default function SessionPage() {
         <div className="session-details">
           <SessionDetails
             live={session}
+            shayneChar={form.shayneChar}
+            mattChar={form.mattChar}
             wide={layout === 'wide'}
             onSeeAll={() => setModal('all')}
             onEditMatch={setEditMatch}
