@@ -9,10 +9,11 @@ import { PLAYER_HEX } from '../session/palette';
 import type { Player, VisionPendingMatch } from '../types';
 
 const REVIEW_LABELS: Record<string, string> = {
-  left_character: 'fighters',
-  right_character: 'fighters',
-  stage: 'stage',
-  stocksRemaining: 'stocks',
+  players: 'who played which fighter',
+  fighters: 'the fighters',
+  winner: 'the winner',
+  stocksRemaining: 'the stocks',
+  stage: 'the stage',
 };
 
 interface ConfirmCardProps {
@@ -103,14 +104,14 @@ export default function ConfirmCard({ item, characters, charUsage, onDone }: Con
             Match detected
           </span>
           <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)' }}>
-            {Math.round(item.confidence * 100)}% sure
+            {Math.floor(item.confidence * 100)}% sure
           </span>
         </div>
 
         {item.frameUrl && (
           <img
             src={item.frameUrl}
-            alt="Detected results screen"
+            alt="The match just before it ended"
             style={{
               width: '100%',
               borderRadius: 12,
@@ -118,13 +119,14 @@ export default function ConfirmCard({ item, characters, charUsage, onDone }: Con
               marginBottom: 12,
               maxHeight: 160,
               objectFit: 'cover',
+              objectPosition: 'bottom', // where the damage meters are
             }}
           />
         )}
 
         {reviewHints.length > 0 && (
           <div style={{ fontSize: 12, color: 'var(--yellow, #fabd2f)', marginBottom: 10 }}>
-            Couldn't read: {reviewHints.join(', ')} — double-check below.
+            Not sure about {reviewHints.join(', ')}. Check below before you confirm.
           </div>
         )}
 

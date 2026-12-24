@@ -161,7 +161,7 @@ export default function CapturePage() {
       if (sessionIdRef.current !== sessionId) return res;
       setLastScreen(res.screenType);
       setCallsToday(res.callsToday);
-      setMatches((seen) => recordMatch(seen, res.match, at));
+      setMatches((seen) => recordMatch(seen, res.match, res.card, at));
       return res;
     },
     [],
@@ -489,6 +489,11 @@ export default function CapturePage() {
         )}
       </div>
 
+      {source?.kind === 'camera' && (
+        <div style={{ fontSize: 12, color: 'var(--gray)', marginBottom: 6 }}>
+          Sides come from the names on screen. This is used only when they can't be read:
+        </div>
+      )}
       {source?.kind === 'camera' && (
         <div
           style={{

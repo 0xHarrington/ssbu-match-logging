@@ -126,18 +126,23 @@ export interface MatchUpdatePayload {
   stocksRemaining?: number | null;
 }
 
-/** A vision-extracted match awaiting human confirmation (plans/010 V0).
- *  Character/stage fields may be null or non-canonical when the model
- *  couldn't read them — `needsReview` lists which. */
-export interface VisionPendingMatch {
-  id: string;
+/** How a watched match ended. Whatever the reads could not settle is null and
+ *  listed in `needsReview`; nothing here is a guess. */
+export interface VisionCard {
+  matchNumber: number;
   shayneCharacter: string | null;
   mattCharacter: string | null;
-  winner: Player;
+  winner: Player | null;
   stocksRemaining: number | null;
   stage: string | null;
+  /** 0-1, how sure the winner and stocks are. */
   confidence: number;
   needsReview: string[];
+}
+
+/** A finished match awaiting human confirmation. */
+export interface VisionPendingMatch extends VisionCard {
+  id: string;
   frameUrl: string | null;
   createdAt: number;
 }
@@ -149,8 +154,9 @@ export interface VisionMatchState {
   stage: string | null;
   stageConfirmed: boolean;
   stageVotes: Record<string, number>;
-  /** Ended within about 30 s: a thrown game, never offered for logging. */
-  skipped: boolean;
+  /** Why it is not offered for logging: over within about 30 s, or ended with
+   *  stocks to spare on both sides. */
+  skipped: 'short' | 'quit' | null;
 }
 
 /** POST /api/vision/keyframe response. */
@@ -158,6 +164,8 @@ export interface VisionKeyframeResult {
   success: boolean;
   screenType: string;
   match: VisionMatchState;
+  /** Set on the one read that settles a finished match. */
+  card: VisionCard | null;
   pendingCount: number;
   callsToday: number;
 }
