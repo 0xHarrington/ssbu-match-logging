@@ -51,10 +51,12 @@ flowchart LR
   winner's stays for about four seconds. If both go within a second, both lost a
   stock.
 - **Not watching is not the same as blank.** Only meters seen to be blank can end
-  a match. Digits that show but cannot be read still rule out a lost stock. After
-  a hidden page, a moved phone or a blocked TV the same match carries on, marked
-  `interrupted`, and its stock count is left open. A match whose end was not seen
-  (`endSeen` false) makes no claim at all.
+  a match. Digits that show but cannot be read still rule out a lost stock, unless
+  they follow a blank and stay unread for two seconds. After a hidden page, a
+  moved phone or a blocked TV the same match carries on, marked `interrupted`, and
+  its stock count is left open. A match makes no claim at all (`endSeen` false)
+  when its end was not seen, or when unread digits leave it unclear which meter
+  went blank first.
 - **Card check.** `disagreement` compares the timeline with the card's own reading
   only where both are sure (`SURE`, 0.9). It never fills in a blank field.
 - **Colour.** Digits are drawn white below 20%, with a black outline. The page
@@ -79,6 +81,17 @@ Templates come from 158 hand-read moments in 8 of the 40 matches.
 
 The one match left open is the last: the recording stops as it ends.
 
+Simulated trouble, one random disturbance of 1.5 to 12 s in each match, 3,700
+cases of each kind (about one in seven reaches the end of the match):
+
+| Disturbance | Right | Left open | Wrong |
+|---|---|---|---|
+| Page hidden | 514 | 3,186 | 0 |
+| Picture too soft to trust | 3,317 | 383 | 0 |
+| Digits show but cannot be read | 3,231 | 461 | 8, right winner each time |
+| Whole TV blocked | 650 | 3,000 | 50, right winner each time |
+| One meter blocked | 6,765 of 7,400 | 578 | 57, 30 with the wrong winner |
+
 The whole-night rows run the monitor's own logic on stored digit reads. They do
 not re-run the search for the meters, because the phone never moved.
 
@@ -93,8 +106,12 @@ out on this recording. A second night of footage is the fair test of all of it.
 - The first match is joined late if it starts before the meters are found, which
   takes two to three seconds of visible percents. Its stocks are then unknown.
 - A TV blocked for good, or a phone knocked far off, while one player is on the
-  last stock looks exactly like both players losing a stock at once. The card
-  may then warn for no reason.
+  last stock looks exactly like both players losing a stock at once. One meter
+  blocked as the match ends looks like that player going out. The card may then
+  warn for no reason; it never changes what gets logged.
+- One meter blocked for 1.25 s or more while it shows 0.0% counts as a lost stock.
+  That is the price of counting self-destructs at 0.0%.
+- Below about five reads a second more matches are left open.
 - A final hit that shows for a single read is missed, so a kill percent can be
   one hit low. Two identical wrong reads in a row are believed for a second.
 - Healing shows up a second late, because a fall must hold.
