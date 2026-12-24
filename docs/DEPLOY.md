@@ -35,7 +35,8 @@ flowchart LR
 - **Vision (optional)**: auto-capture (`/capture`, plans/011) needs the
   `ANTHROPIC_API_KEY` secret. Without it the app runs normally and the vision
   endpoints return 503. `VISION_MAX_CALLS_PER_DAY` (default 6000) caps daily
-  spend; keyframes + extraction provenance land in `/data/vision/`, and pending
+  spend; keyframes, percent timelines (`percents/`, newest 5,000) and corrected
+  frame copies (`colour/`, newest 2,000) land in `/data/vision/`, and pending
   confirm cards persist in `/data/vision_pending.json` across restarts.
 
 ## First deploy

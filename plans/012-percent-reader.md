@@ -1,6 +1,6 @@
 # 012 — Local percent reader and frame colour
 
-**Stamped against:** `6ff5c95` · 2026-12-24 · Step 3 of `plans/011`
+**Stamped against:** `d1f9963` · 2026-12-24 · Step 3 of `plans/011`
 
 ## Scope
 
@@ -25,10 +25,12 @@ flowchart LR
   VID[Camera or video] -->|10 per s, WebGL| CROP[Red channel of both meters]
   CROP --> LOCK[meterLock\nfinds each meter]
   LOCK --> READ[percentReader\ncompares digit shapes]
-  READ --> GATE[percentMonitor\nholds back blurry reads]
+  READ --> GATE[percentMonitor\nholds back soft reads]
   GATE --> TL[percentTimeline\none timeline per match]
-  TL --> POST[POST /api/percents\nDATA_DIR/vision/percents]
-  POST --> CHECK[compare_stocks]
+  TL --> OUT[timelineOutbox\nsends, and retries]
+  OUT --> POST[POST /api/percents\nDATA_DIR/vision/percents]
+  POST --> CARD[Confirm card\nwarns on a contradiction]
+  GATE -->|percents with each frame| COL[frame_colour\nlearns white]
 ```
 
 - **Reading.** White, yellow, orange and red digits all look white with a black
@@ -37,18 +39,29 @@ flowchart LR
   gives no reading.
 - **Finding the meters.** Corners dragged by finger are several pixels out and
   the reader allows two or three. Six sightings of the ones digit in one place
-  settle where each meter is. Nothing is read before that.
-- **Focus.** The median match of the last 30 tenths digits is 0.93 or more on
-  sharp footage at any TV size. Below 0.91 reads are held back and the page says
-  so. Wrong digits start to appear at about 0.89.
+  settle where each meter is. Nothing is read before that. Three seconds without
+  a read that can be trusted starts the search again, so a nudged phone recovers
+  by itself in about five seconds.
+- **Focus.** Sharp digits score 0.93 or more; wrong ones start to appear at about
+  0.89. Reads are held back when the better of the two meters falls below 0.91.
+  One meter alone often does in good footage, because of bright scenery.
 - **Timeline.** A percent counts once it repeats; a fall must hold for a second.
-  A return to 0.0 is a lost stock. The last stock never returns to 0.0: the
-  loser's meter goes blank and the winner's stays for about four seconds. If
-  both go within a second, both lost a stock.
-- **Colour.** At the start of each stock the digits are drawn white with a black
-  outline. Each colour channel is stretched until they are white and black. The
-  match timer is no use as a reference: its thin strokes pick up the scenery's
-  colour.
+  A lost stock always blanks the meter for 1.4 s or more, and the meter comes
+  back at 0.0. The last stock never does: the loser's meter goes blank and the
+  winner's stays for about four seconds. If both go within a second, both lost a
+  stock.
+- **Not watching is not the same as blank.** Only meters seen to be blank can end
+  a match. Digits that show but cannot be read still rule out a lost stock. After
+  a hidden page, a moved phone or a blocked TV the same match carries on, marked
+  `interrupted`, and its stock count is left open. A match whose end was not seen
+  (`endSeen` false) makes no claim at all.
+- **Card check.** `disagreement` compares the timeline with the card's own reading
+  only where both are sure (`SURE`, 0.9). It never fills in a blank field.
+- **Colour.** Digits are drawn white below 20%, with a black outline. The page
+  sends the percents it sees with each frame, so the server knows which digits
+  are white. Each colour channel is stretched until they are white and black.
+  Guessing from the picture alone does not work: pale scenery around an orange
+  digit passes for white. A tint under 8% is left alone.
 
 ## Results on IMG_8721.MOV
 
@@ -59,24 +72,35 @@ Templates come from 158 hand-read moments in 8 of the 40 matches.
 | Fresh hand-read frames from the other matches, 147 readable | 143 right, 1 no reading, 3 wrong, each by 0.4 or less |
 | Blank or covered meters, 12 | none given a number |
 | Match starts and ends, whole recording | 40 of 40 matches, none extra |
-| Winner's stocks against the match log | 38 of 38 |
+| Winner's stocks against the match log | 37 of 38 right, 1 left open, none wrong |
 | Every corner off by up to 16 px | always found; 794 of 882 reads right, 6 wrong |
-| Match 37 as a live webcam in Chromium | 10 reads a second, right result |
-| White banner after a knockout, 23 checked | average colour cast 10.8% filmed, 5.9% corrected; Battlefield 30% to 10% |
+| Match 37 as a live webcam in Chromium | 10 reads a second, right result; dragging a corner mid-match keeps one timeline |
+| White banner after a knockout, 23 checked | average colour cast 10.8% filmed, 5.6% corrected; Battlefield 30% to 8% |
+
+The one match left open is the last: the recording stops as it ends.
+
+The whole-night rows run the monitor's own logic on stored digit reads. They do
+not re-run the search for the meters, because the phone never moved.
 
 After the 147-frame check the tenths digit was made stricter (lead 0.01 to
 0.025), which removes every known wrong read and turns 7 of 277 good ones into
-no reading. The end-of-match rule was also designed on this recording. A second
-night of footage is the fair test of both.
+no reading. The rules for focus, interruptions and match ends were also worked
+out on this recording. A second night of footage is the fair test of all of it.
 
 ## Limits
 
 - Never run on an iPhone. The webcam test used a desktop browser.
 - The first match is joined late if it starts before the meters are found, which
   takes two to three seconds of visible percents. Its stocks are then unknown.
+- A TV blocked for good, or a phone knocked far off, while one player is on the
+  last stock looks exactly like both players losing a stock at once. The card
+  may then warn for no reason.
+- A final hit that shows for a single read is missed, so a kill percent can be
+  one hit low. Two identical wrong reads in a row are believed for a second.
 - Healing shows up a second late, because a fall must hold.
-- Colour is right at black and white only. Matching the game in between needs a
-  Switch screenshot of a still screen and the same screen filmed.
+- Colour is right at black and white only; the colours in between are unchecked.
+- The confirm card's check needs the server's match number. A timeline sent
+  before the first frame is answered has none, and is stored but not compared.
 
 Rebuild the digit shapes after adding to `backend/tools/percent_labels.json`:
 

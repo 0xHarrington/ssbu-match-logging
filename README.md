@@ -99,10 +99,13 @@ flowchart LR
   (`DATA_DIR/vision_pending.json`), and a double tap on Confirm logs the match
   once. "Replay a video" runs a recording through the same code without logging
   anything and exports the reads as JSON. Requires the `ANTHROPIC_API_KEY`
-  secret. Next steps are in `plans/011-live-continuous-monitor.md`. A local
-  percent reader (ten reads a second, no API calls) and colour correction for
-  saved frames are built and tested but not yet switched on in the page; see
-  `plans/012-percent-reader.md`.
+  secret. Next steps are in `plans/011-live-continuous-monitor.md`.
+- **Percent reader**: while capture runs, the page also reads both damage meters
+  ten times a second on the device, with no API calls, and stores one percent
+  timeline per match in `DATA_DIR/vision/percents/`. The timeline counts stocks
+  on its own, and the confirm card warns when the two counts contradict each
+  other. Saved frames get a colour-corrected copy that uses the white percent
+  digits as reference. Design, results and limits: `plans/012-percent-reader.md`.
 - **Session tracking**: games auto-group into sessions (a 4+ hour gap starts a
   new one)
 - **Statistics dashboard**: H2H hero, win rates, streaks, recent form, advanced
