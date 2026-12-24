@@ -35,39 +35,47 @@ names an arena shows.
 flowchart LR
   CAM[Camera or video file] --> WARP[Four-corner straighten\nWebGL, 1280x720]
   WARP -->|every 5 s| API[POST /api/vision/keyframe]
-  API --> VLM[Haiku 5.5\nscreen type, names, fighters]
+  API --> VLM[Haiku 5.5\nscreen type, names, who came first]
   API --> SM[StageMatcher\nscenery colours, local]
   SM -->|Battlefield scenery only| PL[Haiku 5.5\nplatform positions]
-  VLM --> TRK[StageTracker\nmatch start/end, stage votes]
+  API --> SR[stock_reader\nstock icons, local]
+  API -->|until settled| FI[Haiku 5.5\nfighters from a portrait crop]
+  VLM --> TRK[MatchTracker\nmatch start/end, votes, how it ended]
   SM --> TRK
   PL --> TRK
+  SR --> TRK
+  FI --> TRK
   TRK --> UI[Live readout]
-  TRK --> ASM[MatchAssembler] --> CARD[Confirm card] --> CSV[(match log)]
+  TRK -->|once per match| CARD[match_card\nconfirm card] --> CSV[(match log)]
 ```
 
-Cost, measured on the first recording: $0.00033 per read (2,893 tokens in, 91
-out, Haiku 5.5 at $0.10/M in and $0.50/M out, prices read 2026-12-23), so about
-$0.85 for a 3.5 h session at one read per 5 s. Platform checks add about
-$0.0002 each and stop once the stage is confirmed.
+Cost, measured on the first recording at $0.10/M in and $0.50/M out (Haiku 5.5,
+prices read 2026-12-23): $0.00026 per read (2,276 tokens in, 58 out), so about
+$0.65 for a 3.5 h session at one read per 5 s. The fighter and platform checks
+cost about $0.00024 each and stop once they are settled, a few cents a session.
 
-Thrown games: a match with fewer than 6 gameplay reads (about 30 s) is skipped
-and never makes a confirm card, unless the camera started partway through it.
-A rage quit later than that still makes a card; step 2 can catch those, because
-the loser will have stocks left. Games missing from the log are expected.
+Skipped games: a match with fewer than 6 gameplay reads (about 30 s) never makes
+a confirm card, unless the camera started partway through it. Neither does one
+that stops with two or more stocks left on both sides and no winner shown, which
+is a quit. The capture page lists both with the reason. Games missing from the
+log are expected.
 
 ## Steps
 
-1. **Stage** (this branch, gate passed 2026-12-24). Corner calibration, straightened frames, steady
+1. **Stage** (PR #16, gate passed 2026-12-24). Corner calibration, straightened frames, steady
    sampling, match start/end tracking, stage votes, replay from a file with a
    JSON download. Replay never touches the confirm queue or the match log.
    *Gate:* at least 95% of matches in a recorded session get the right stage,
    and none is confirmed wrong. "Right" means the truth table below, not the
    raw log, which has mistakes of its own.
-2. **Final stocks.** Read both stock counts during play and keep the last
-   reading before the match ends. Map name tags to Matt and Shayne.
-   *Gate:* winner and stocks match the log in at least 95% of matches.
-3. **Percent timeline.** Sample the damage meters at 1 Hz or faster, clean the
-   series (percent rises until a stock is lost), store one JSON file per match.
+2. **Final stocks, winner and sides** (gate passed 2026-12-24). Count both
+   players' stock icons through the match, take the sides from the names on the
+   damage meters, and build the card when the match ends.
+   *Gate:* winner and stocks match the log in at least 95% of matches, and no
+   card field is wrong.
+3. **Percent timeline** (separate branch, `feat/percent-reader`). Sample the
+   damage meters at 1 Hz or faster, clean the series (percent rises until a
+   stock is lost), store one JSON file per match.
    Compare the vision model with local digit matching on the same recording.
    *Gate:* agreement with a hand-read sample of frames; target set once the
    first recording shows what is legible.
@@ -89,9 +97,10 @@ corners fits all of it. `data/IMG_8721.truth.json` holds the corners and the
   and a 14-second Battlefield game at 23:47:30 that ended on self-destructs.
 - Matches are at least 30 s apart, so 5 s sampling and the two-miss rule
   separate them.
-- For step 2: `wimwam` is Matt and `Shayne` is Shayne. P1/P2 sides swap between
-  matches. The game shows a large stock count ("2 - 3") after a KO, stock icons
-  sit under each name, and the results screen names the winner.
+- `wimwam` is Matt and `Shayne` is Shayne. P1/P2 sides swap between matches.
+- In the straightened 1280x720 picture the stock icons sit at x 329, 346 and 364,
+  y 697 for player 1, and 485 px further right for player 2. The damage meters
+  are 250 px wide from x 250 and x 735.
 - For step 3: percents are readable to the decimal. Bright stages (Battlefield,
   Hollow Bastion) wash out as the phone adjusts exposure; hit flashes hide the
   digits for a moment.
@@ -135,14 +144,50 @@ cd backend && python tools/score_session.py FRAMES_DIR IMG_8721.truth.json
 python tools/build_stage_refs.py FRAMES_1 TRUTH_1.json FRAMES_2 TRUTH_2.json
 ```
 
-## Known limit until step 2
+### Stocks, winner and sides, 2026-12-24
 
-The confirm card uses the "Matt left / Matt right" switch, because the results
-screen shows P1 and P2 rather than names. Sides swap between matches, so the
-card has the players the wrong way round whenever the switch does not match.
-Gameplay frames do show the names; step 2 should take the sides from them.
+37 logged matches have their ending on the recording. Scored through the live
+code, with a fresh read of every frame:
+
+| Card field | Right | Blank | Wrong |
+|---|---|---|---|
+| Winner | 37 | 0 | 0 |
+| Stocks left | 36 | 1 | 0 |
+| Matt's fighter | 37 | 0 | 0 |
+| Shayne's fighter | 37 | 0 | 0 |
+
+The card appears 10 s after play stops, 20 s at worst. The blank is a match where
+both players fell in the last exchange (23:43:30), so the winner's own last stock
+went in the final second.
+
+How it works, and what did not:
+
+- The results screen alone is not enough. At one read per 5 s about nine of the
+  39 matches never gave a usable read of it, and the first prompt named the wrong
+  winner in three. Asking for the side with the gold number 1, which the arena
+  lobby also shows, gave 91 right of 92.
+- The three stock icons are the same picture within a match, so a frame where all
+  three places look alike (and unlike the gaps between them) teaches the reader
+  the icon and its exact spot. With corners up to 7 px off every answer stayed
+  right, and at most two more were unsure.
+- Nobody plays on with zero stocks, so zero is believed only in the last frame,
+  and not even then if the icon was already washed out.
+- Fighters: Haiku was right by majority in 72 of 76 cases on the full frame and
+  in 76 of 76 on an enlarged portrait crop with answers limited to the roster.
+- Stocks and winner were also scored with simulated looks (ordinary colour,
+  darker, brighter, warm). Every answer stayed right.
+- The percent reader counts stocks independently, from resets to 0% and blank
+  meters. It matches the log on all 38 logged matches, so the two can check each
+  other.
+
+Limits: one night, and the rules were worked out on that same night. No match in
+it was quit after 30 s, so the quit rule has only been tested on made-up frames.
+A camera started mid-match has no frame with three icons, so the stocks stay
+blank for that match. Stopping the monitor within 10 to 20 s of the last match
+loses its card. New name tags go in `PLAYER_TAGS` in `match_card.py`; when no
+name can be read, the "Matt left / Matt right" switch decides and the card says
+so.
 
 ## Still open
 
-Live use on a real iPhone, a second night of footage, and the Docker build with
-Pillow and `stage_refs.npz` added.
+Live use on a real iPhone and a second night of footage.

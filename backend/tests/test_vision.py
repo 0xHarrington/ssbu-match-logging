@@ -1,5 +1,5 @@
-"""Auto-logging V0 (plans/010): assembler state machine, normalization, and
-the /api/vision/* routes with the Anthropic call faked out."""
+"""Auto-logging (plans/010, plans/011): normalization, the pending queue and the
+/api/vision/* routes with the Anthropic calls faked out."""
 
 import io
 import json
@@ -9,16 +9,17 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import numpy as np
 import pytest
+from PIL import Image
 
 import vision
-from match_tracker import MIN_REAL_READS, StageTracker
+from match_tracker import LAST_CALL_MISSES, MIN_REAL_READS, MatchTracker
 from stage_matcher import Platform
 from vision import (
     CANONICAL_STAGES,
     DailyBudget,
     FrameExtraction,
-    MatchAssembler,
     PendingQueue,
     normalize_name,
 )
@@ -51,108 +52,6 @@ def test_normalize_name_unknown_kept_raw():
     assert normalize_name("Piranha Plant", KNOWN_CHARACTERS) == ("Piranha Plant", False)
     assert normalize_name(None, KNOWN_CHARACTERS) == (None, False)
     assert normalize_name("   ", KNOWN_CHARACTERS) == (None, False)
-
-
-# --- assembler ------------------------------------------------------------
-
-
-def results_frame(**overrides: Any) -> FrameExtraction:
-    base: dict[str, Any] = {
-        "screen_type": "results",
-        "left_character": "Captain Falcon",
-        "right_character": "Donkey Kong",
-        "winner_side": "left",
-        "winner_stocks_remaining": 2,
-        "confidence": 0.9,
-    }
-    base.update(overrides)
-    return FrameExtraction(**base)
-
-
-def test_assembler_pairs_stage_with_results_matt_left():
-    clock = [1000.0]
-    asm = MatchAssembler(known, now=lambda: clock[0])
-    assert (
-        asm.handle("s1", "left", FrameExtraction("stage_select", stage="battlefield"))
-        is None
-    )
-    pending = asm.handle("s1", "left", results_frame())
-    assert pending == {
-        "shayneCharacter": "Donkey Kong",
-        "mattCharacter": "Captain Falcon",
-        "winner": "Matt",
-        "stocksRemaining": 2,
-        "stage": "Battlefield",
-        "confidence": 0.9,
-        "needsReview": [],
-    }
-
-
-def test_assembler_matt_right_side_mapping():
-    asm = MatchAssembler(known)
-    pending = asm.handle("s1", "right", results_frame(stage="Smashville"))
-    assert pending is not None
-    assert pending["mattCharacter"] == "Donkey Kong"
-    assert pending["shayneCharacter"] == "Captain Falcon"
-    assert pending["winner"] == "Shayne"  # left side won; Matt is on the right
-    assert pending["stage"] == "Smashville"
-
-
-def test_assembler_nametag_overrides_toggle():
-    asm = MatchAssembler(known)
-    pending = asm.handle("s1", "right", results_frame(left_tag="MATT H"))
-    assert pending is not None
-    # Tag puts Matt on the left despite the toggle saying right.
-    assert pending["mattCharacter"] == "Captain Falcon"
-    assert pending["winner"] == "Matt"
-
-
-def test_assembler_incomplete_results_ignored():
-    asm = MatchAssembler(known)
-    assert asm.handle("s1", "left", results_frame(winner_side=None)) is None
-    assert asm.handle("s1", "left", results_frame(left_character=None)) is None
-    assert asm.handle("s1", "left", FrameExtraction("gameplay")) is None
-
-
-def test_assembler_dedupes_lingering_results_screen():
-    clock = [1000.0]
-    asm = MatchAssembler(known, now=lambda: clock[0])
-    assert asm.handle("s1", "left", results_frame(stage="Battlefield")) is not None
-    clock[0] += 30
-    assert asm.handle("s1", "left", results_frame(stage="Battlefield")) is None
-    # A different result is a new match even inside the window.
-    assert asm.handle("s1", "left", results_frame(winner_side="right")) is not None
-    # And the same result far outside the window is a legitimate rematch.
-    clock[0] += vision.DUPLICATE_WINDOW_SECONDS + 1
-    assert asm.handle("s1", "left", results_frame(stage="Battlefield")) is not None
-
-
-def test_assembler_flags_missing_fields_for_review():
-    asm = MatchAssembler(known)
-    pending = asm.handle(
-        "s1",
-        "left",
-        results_frame(
-            left_character="Piranha Plant", winner_stocks_remaining=7, stage=None
-        ),
-    )
-    assert pending is not None
-    assert pending["stocksRemaining"] is None
-    assert set(pending["needsReview"]) == {
-        "left_character",
-        "stage",
-        "stocksRemaining",
-    }
-
-
-def test_assembler_stage_consumed_by_match():
-    asm = MatchAssembler(known)
-    asm.handle("s1", "left", FrameExtraction("stage_select", stage="Battlefield"))
-    first = asm.handle("s1", "left", results_frame())
-    assert first is not None and first["stage"] == "Battlefield"
-    second = asm.handle("s1", "left", results_frame(winner_side="right"))
-    assert second is not None and second["stage"] is None
-    assert "stage" in second["needsReview"]
 
 
 # --- budget / queue -------------------------------------------------------
@@ -275,8 +174,7 @@ def test_pending_queue_deeply_nested_file_starts_empty(tmp_path: Path):
 def test_confirm_route_removes_item_from_disk(vision_env, tmp_path: Path):
     service, client = vision_env
     service.queue = PendingQueue(path=str(tmp_path / "vision_pending.json"))
-    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
-    post_keyframe(client, mattSide="left")
+    queue_card(service)
     item = client.get("/api/vision/pending").get_json()["pending"][0]
     path = tmp_path / "vision_pending.json"
     assert [i["id"] for i in json.loads(path.read_text())] == [item["id"]]
@@ -310,10 +208,15 @@ class FakeExtractor:
 
     def __init__(self, extractions: list[FrameExtraction]):
         self.extractions = list(extractions)
+        self.fighter_checks = 0
 
     def extract(self, jpeg_bytes: bytes) -> FrameExtraction:
         self.last = self.extractions.pop(0)
         return self.last
+
+    def fighters(self, jpeg_bytes: bytes) -> dict[str, str]:
+        self.fighter_checks += 1
+        return {"left": "Donkey Kong", "right": "Captain Falcon"}
 
 
 class FakeStages:
@@ -334,14 +237,12 @@ def vision_env(appmod: ModuleType, client):
     """Fresh vision state per test; originals restored afterwards."""
     service = appmod.vision_service
     original_extractor = service.extractor
-    original_assembler = service.assembler
     original_queue = service.queue
     original_budget = service.budget
     original_tracker = service.tracker
     original_stages = service.stages
-    service.tracker = StageTracker()
+    service.tracker = MatchTracker()
     service.stages = FakeStages(service)
-    service.assembler = MatchAssembler(lambda: KNOWN_CHARACTERS)
     service.queue = PendingQueue()
     service.budget = DailyBudget()
     log_path = Path(service.store.log_path)
@@ -349,60 +250,98 @@ def vision_env(appmod: ModuleType, client):
         log_path.unlink()
     yield service, client
     service.extractor = original_extractor
-    service.assembler = original_assembler
     service.queue = original_queue
     service.budget = original_budget
     service.tracker = original_tracker
     service.stages = original_stages
 
 
-def post_keyframe(client, **form: Any):
-    data = {"frame": (io.BytesIO(b"\xff\xd8fakejpeg"), "frame.jpg"), **form}
+def queue_card(service: Any, **fields: Any) -> dict[str, Any]:
+    """A finished match waiting for a yes."""
+    card = {
+        "shayneCharacter": "Donkey Kong",
+        "mattCharacter": "Captain Falcon",
+        "winner": "Matt",
+        "stocksRemaining": 2,
+        "stage": "Battlefield",
+        "confidence": 0.95,
+        "needsReview": [],
+    }
+    return service.queue.add({**card, **fields}, None)
+
+
+def post_keyframe(client, jpeg: bytes = b"\xff\xd8fakejpeg", **form: Any):
+    data = {"frame": (io.BytesIO(jpeg), "frame.jpg"), **form}
     return client.post(
         "/api/vision/keyframe", data=data, content_type="multipart/form-data"
     )
 
 
 def test_keyframe_503_when_unconfigured(vision_env):
-    service, client = vision_env  # test env has no ANTHROPIC_API_KEY
+    service, client = vision_env
+    service.extractor = vision.VisionExtractor(None, lambda: KNOWN_CHARACTERS)
     assert not service.extractor.available
     res = post_keyframe(client)
     assert res.status_code == 503
 
 
-def test_keyframe_to_confirm_full_flow(vision_env, appmod: ModuleType):
-    service, client = vision_env
-    service.extractor = FakeExtractor(
-        [
-            FrameExtraction("stage_select", stage="Hollow Bastion"),
-            *[FrameExtraction("gameplay")] * MIN_REAL_READS,
-            results_frame(),
-        ]
+ICONS = np.random.default_rng(3).integers(0, 256, (2, 14, 14, 3), dtype=np.uint8)
+
+
+def tv_picture(left: int, right: int) -> bytes:
+    """A straightened frame with this many stock icons per side."""
+    noise = np.random.default_rng(left * 7 + right).integers(60, 200, (45, 80, 3))
+    picture = Image.fromarray(noise.astype(np.uint8)).resize((1280, 720))
+    for x, count, icon in ((329, left, ICONS[0]), (814, right, ICONS[1])):
+        for slot in range(count):
+            picture.paste(Image.fromarray(icon), (round(x + slot * 17.3) - 7, 690))
+    out = io.BytesIO()
+    picture.save(out, "JPEG", quality=92)
+    return out.getvalue()
+
+
+def named_play(stage: str | None = "Hollow Bastion") -> FrameExtraction:
+    return FrameExtraction(
+        "gameplay", stage=stage, left_tag="Shayne", right_tag="wimwam"
     )
 
-    screens = ["stage_select", *["gameplay"] * MIN_REAL_READS, "results"]
-    for expected_screen in screens:
-        res = post_keyframe(client, mattSide="left", captureSessionId="t1")
-        assert res.status_code == 200
-        assert res.get_json()["screenType"] == expected_screen
 
-    pending = client.get("/api/vision/pending").get_json()["pending"]
-    assert len(pending) == 1
-    item = pending[0]
+LOBBY = FrameExtraction("other")
+
+
+def test_a_watched_match_becomes_a_filled_in_card(vision_env, appmod: ModuleType):
+    service, client = vision_env
+    stocks = [(3, 3), (3, 3), (3, 3), (2, 3), (2, 2), (1, 2), (1, 2), (0, 2)]
+    script = [
+        (LOBBY, tv_picture(0, 0)),
+        *[(named_play(), tv_picture(*left)) for left in stocks],
+        (FrameExtraction("game_splash"), tv_picture(0, 0)),
+        (FrameExtraction("results", winner_side="right"), tv_picture(0, 0)),
+    ]
+    service.extractor = FakeExtractor([extraction for extraction, _ in script])
+    for i, (_, jpeg) in enumerate(script):
+        # The switch says left; the names on screen say right, and they win.
+        res = post_keyframe(client, jpeg, mattSide="left", captureSessionId="t1")
+        assert res.status_code == 200
+        assert res.get_json()["pendingCount"] == (1 if i == len(script) - 1 else 0)
+
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    assert item == {**item, **res.get_json()["card"]}
+    assert item["winner"] == "Matt" and item["stocksRemaining"] == 2
+    assert item["mattCharacter"] == "Captain Falcon"
+    assert item["shayneCharacter"] == "Donkey Kong"
     assert item["stage"] == "Hollow Bastion"
-    assert item["winner"] == "Matt"
-    assert item["frameUrl"].startswith("/api/vision/frames/")
+    assert item["needsReview"] == []
+    assert (item["captureSessionId"], item["matchNumber"]) == ("t1", 1)
+    assert service.extractor.fighter_checks == 2, "stops once they are settled"
+
+    # The picture on the card is the last one that showed both meters.
+    frame = client.get(item["frameUrl"])
+    assert frame.status_code == 200 and frame.data == tv_picture(0, 2)
 
     before = len(appmod.data_manager._load_data())
     res = client.post(
-        f"/api/vision/pending/{item['id']}/confirm",
-        json={
-            "shayneCharacter": item["shayneCharacter"],
-            "mattCharacter": item["mattCharacter"],
-            "winner": item["winner"],
-            "stocksRemaining": item["stocksRemaining"],
-            "stage": item["stage"],
-        },
+        f"/api/vision/pending/{item['id']}/confirm", json=_confirm_payload(item)
     )
     assert res.status_code == 200 and res.get_json()["success"]
 
@@ -416,29 +355,21 @@ def test_keyframe_to_confirm_full_flow(vision_env, appmod: ModuleType):
     assert float(row["stocks_remaining"]) == 2.0
     assert row["stage"] == "Hollow Bastion"
 
-    # Queue drained; provenance written with extraction + final + linkage.
+    # Queue drained; provenance written with reads + card + final + linkage.
     assert client.get("/api/vision/pending").get_json()["pending"] == []
     events = [
         json.loads(line)
         for line in Path(service.store.log_path).read_text().splitlines()
     ]
-    types = [e["type"] for e in events]
-    assert types.count("keyframe") == len(screens)
-    confirm = next(e for e in events if e["type"] == "confirm")
-    assert confirm["final"]["stage"] == "Hollow Bastion"
-    assert confirm["matchId"] == str(
-        appmod.data_manager._load_data().iloc[-1]["match_id"]
-    )
-
-    # The saved results keyframe is servable.
-    frame_res = client.get(item["frameUrl"])
-    assert frame_res.status_code == 200
+    assert [e["type"] for e in events] == ["keyframe"] * len(script) + ["confirm"]
+    assert events[-2]["card"]["reading"]["winnerSide"] == "right"
+    assert events[-1]["final"]["stage"] == "Hollow Bastion"
+    assert events[-1]["matchId"] == str(row["match_id"])
 
 
 def test_confirm_with_edits_and_validation(vision_env):
     service, client = vision_env
-    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
-    post_keyframe(client, mattSide="left")
+    queue_card(service)
     item = client.get("/api/vision/pending").get_json()["pending"][0]
 
     bad = client.post(
@@ -472,8 +403,7 @@ def _confirm_payload(item: dict[str, Any]) -> dict[str, Any]:
 
 def test_concurrent_confirms_log_once(vision_env, appmod: ModuleType, monkeypatch):
     service, client = vision_env
-    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
-    post_keyframe(client)
+    queue_card(service)
     item = client.get("/api/vision/pending").get_json()["pending"][0]
     before = len(appmod.data_manager._load_data())
 
@@ -523,8 +453,7 @@ def test_concurrent_confirms_log_once(vision_env, appmod: ModuleType, monkeypatc
 
 def test_second_confirm_after_success_is_rejected(vision_env, appmod: ModuleType):
     service, client = vision_env
-    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
-    post_keyframe(client)
+    queue_card(service)
     item = client.get("/api/vision/pending").get_json()["pending"][0]
     before = len(appmod.data_manager._load_data())
     url = f"/api/vision/pending/{item['id']}/confirm"
@@ -541,8 +470,7 @@ def test_confirm_add_failure_restores_pending_item(
     vision_env, appmod: ModuleType, monkeypatch
 ):
     service, client = vision_env
-    service.extractor = FakeExtractor([results_frame(stage="Battlefield")])
-    post_keyframe(client)
+    queue_card(service)
     item = client.get("/api/vision/pending").get_json()["pending"][0]
     before = len(appmod.data_manager._load_data())
     url = f"/api/vision/pending/{item['id']}/confirm"
@@ -565,8 +493,7 @@ def test_confirm_add_failure_restores_pending_item(
 
 def test_confirm_validation_failure_keeps_item_pending(vision_env):
     service, client = vision_env
-    service.extractor = FakeExtractor([results_frame()])
-    post_keyframe(client)
+    queue_card(service)
     item = client.get("/api/vision/pending").get_json()["pending"][0]
 
     res = client.post(
@@ -580,8 +507,7 @@ def test_confirm_validation_failure_keeps_item_pending(vision_env):
 
 def test_discard_and_unknown_pending(vision_env):
     service, client = vision_env
-    service.extractor = FakeExtractor([results_frame()])
-    post_keyframe(client)
+    queue_card(service)
     item = client.get("/api/vision/pending").get_json()["pending"][0]
     assert client.post(f"/api/vision/pending/{item['id']}/discard").status_code == 200
     assert client.post(f"/api/vision/pending/{item['id']}/discard").status_code == 404
@@ -590,7 +516,7 @@ def test_discard_and_unknown_pending(vision_env):
 
 def test_keyframe_budget_429(vision_env):
     service, client = vision_env
-    service.extractor = FakeExtractor([results_frame()])
+    service.extractor = FakeExtractor([LOBBY])
     service.budget = DailyBudget(limit=0)
     assert post_keyframe(client).status_code == 429
 
@@ -616,98 +542,107 @@ def saved_frames(service: Any) -> set[str]:
     return {p.name for p in Path(service.store.frames_dir).iterdir()}
 
 
-def test_stage_voted_during_play_reaches_the_confirm_card(vision_env):
+def watch(client, session: str, script: list[FrameExtraction], **form: Any):
+    """Post a run of frames; returns the last answer."""
+    for _ in script:
+        res = post_keyframe(client, captureSessionId=session, **form)
+        assert res.status_code == 200
+    return res.get_json()
+
+
+def test_match_state_is_reported_while_playing(vision_env):
     service, client = vision_env
-    service.extractor = FakeExtractor(
-        [
-            gameplay_frame("Smashville"),
-            gameplay_frame("Smashville"),
-            results_frame(),
-        ]
-    )
-    for _ in range(2):
-        res = post_keyframe(client, captureSessionId="m1")
-    assert res.get_json()["match"] == {
+    script = [gameplay_frame("Smashville")] * 2
+    service.extractor = FakeExtractor(script)
+    assert watch(client, "m1", script)["match"] == {
         "number": 1,
         "inMatch": True,
         "stage": "Smashville",
         "stageConfirmed": True,
         "stageVotes": {"Smashville": 2},
-        "skipped": False,
+        "skipped": None,
     }
-    post_keyframe(client, captureSessionId="m1")
-    item = client.get("/api/vision/pending").get_json()["pending"][0]
-    assert item["stage"] == "Smashville"
-    assert "stage" not in item["needsReview"]
+
+
+def ending(winner_side: str | None = "left") -> list[FrameExtraction]:
+    results = FrameExtraction("results", winner_side=winner_side)
+    return [results, *[LOBBY] * (LAST_CALL_MISSES - 1)]
+
+
+def test_unreadable_stocks_and_stage_are_blank_not_guessed(vision_env):
+    service, client = vision_env
+    play = [named_play("Battlefield"), *[named_play(None)] * MIN_REAL_READS]
+    script = [LOBBY, *play, *ending("right")]
+    service.extractor = FakeExtractor(script)
+    card = watch(client, "m1", script)["card"]
+    assert card["winner"] == "Matt", "read off the results screen"
+    assert card["stocksRemaining"] is None and card["stage"] is None
+    assert card["needsReview"] == ["stocksRemaining", "stage"]
 
 
 def test_played_stage_beats_the_stage_select_highlight(vision_env):
     service, client = vision_env
-    service.extractor = FakeExtractor(
-        [
-            FrameExtraction("stage_select", stage="Battlefield"),
-            *[gameplay_frame("Town & City")] * MIN_REAL_READS,
-            results_frame(),
-        ]
-    )
-    for _ in range(2 + MIN_REAL_READS):
-        post_keyframe(client, captureSessionId="m1")
-    item = client.get("/api/vision/pending").get_json()["pending"][0]
-    assert item["stage"] == "Town & City"
+    script = [
+        FrameExtraction("stage_select", stage="battlefield"),
+        *[gameplay_frame("Town & City")] * MIN_REAL_READS,
+        *ending(),
+        FrameExtraction("stage_select", stage="yoshis story"),
+        *[gameplay_frame(None)] * MIN_REAL_READS,
+        *ending(),
+    ]
+    service.extractor = FakeExtractor(script)
+    watch(client, "m1", script)
+    pending = client.get("/api/vision/pending").get_json()["pending"]
+    assert [item["stage"] for item in pending] == ["Town & City", "Yoshi's Story"]
 
 
-def test_unconfirmed_stage_is_flagged_not_logged(vision_env):
+@pytest.mark.parametrize(
+    "stray",
+    [
+        FrameExtraction("other", stage="Smashville"),
+        FrameExtraction("stage_select", stage="Moray Towers"),
+    ],
+)
+def test_only_a_known_stage_on_the_select_screen_counts(vision_env, stray):
     service, client = vision_env
-    service.extractor = FakeExtractor([gameplay_frame("Battlefield"), results_frame()])
-    post_keyframe(client, captureSessionId="m1")
-    post_keyframe(client, captureSessionId="m1")
-    item = client.get("/api/vision/pending").get_json()["pending"][0]
-    assert item["stage"] is None
-    assert "stage" in item["needsReview"]
-
-
-def test_previous_match_stage_does_not_leak_into_the_next(vision_env):
-    service, client = vision_env
-    service.extractor = FakeExtractor(
-        [
-            gameplay_frame("Smashville"),
-            gameplay_frame("Smashville"),
-            FrameExtraction("other"),
-            FrameExtraction("other"),
-            *[gameplay_frame(None)] * MIN_REAL_READS,
-            results_frame(),
-        ]
-    )
-    for _ in range(5 + MIN_REAL_READS):
-        post_keyframe(client, captureSessionId="m1")
-    item = client.get("/api/vision/pending").get_json()["pending"][0]
-    assert item["stage"] is None
+    script = [stray, *[gameplay_frame(None)] * MIN_REAL_READS, *ending()]
+    service.extractor = FakeExtractor(script)
+    card = watch(client, "m1", script)["card"]
+    assert card["stage"] is None and "stage" in card["needsReview"]
 
 
 def test_a_thrown_game_makes_no_card_but_the_next_real_one_does(vision_env):
     service, client = vision_env
-    lobby = FrameExtraction("other")
     script = [
-        lobby,
+        LOBBY,
         *[gameplay_frame("Battlefield")] * (MIN_REAL_READS - 1),
-        results_frame(),
-        lobby,
-        FrameExtraction("stage_select", stage="Smashville"),
-        *[gameplay_frame(None)] * MIN_REAL_READS,
-        results_frame(),
+        *ending(),
+        *[gameplay_frame("Smashville")] * MIN_REAL_READS,
+        *ending(),
     ]
     service.extractor = FakeExtractor(script)
     before = saved_frames(service)
-    cards = []
-    for _ in script:
-        res = post_keyframe(client, captureSessionId="m1").get_json()
-        cards.append(res["pendingCount"])
-    first_result = MIN_REAL_READS
-    assert cards[first_result] == 0 and cards[-1] == 1
-    item = client.get("/api/vision/pending").get_json()["pending"][0]
-    assert item["stage"] == "Smashville"
-    # Three gameplay frames from each game, one stage select, one results screen.
-    assert len(saved_frames(service) - before) == 8
+    watch(client, "m1", script)
+    pending = client.get("/api/vision/pending").get_json()["pending"]
+    assert [item["stage"] for item in pending] == ["Smashville"]
+    # Per game: three gameplay frames and a results screen. Plus the card's own.
+    assert len(saved_frames(service) - before) == 9
+
+
+def test_a_failed_fighter_check_costs_a_vote_not_the_read(vision_env):
+    service, client = vision_env
+    script = [named_play()] * 2
+    service.extractor = FakeExtractor(script)
+    service.extractor.fighters = lambda _: (_ for _ in ()).throw(RuntimeError("busy"))
+    assert watch(client, "m1", script)["match"]["inMatch"]
+
+
+def test_fighters_are_not_asked_for_while_the_meters_are_hidden(vision_env):
+    service, client = vision_env
+    script = [FrameExtraction("gameplay", left_tag="Shayne")] * 2
+    service.extractor = FakeExtractor(script)
+    watch(client, "m1", script)
+    assert service.extractor.fighter_checks == 0
 
 
 def test_platform_checks_stop_once_the_stage_is_confirmed(vision_env):
@@ -731,21 +666,18 @@ def test_a_failed_platform_check_costs_a_vote_not_the_read(vision_env, monkeypat
 
 def test_dry_run_reads_but_never_queues_or_saves(vision_env):
     service, client = vision_env
-    service.extractor = FakeExtractor(
-        [gameplay_frame("Smashville"), results_frame(stage="Smashville")]
-    )
+    script = [LOBBY, *[named_play()] * MIN_REAL_READS, *ending("right")]
+    service.extractor = FakeExtractor(script)
     before = saved_frames(service)
-    for _ in range(2):
-        res = post_keyframe(client, captureSessionId="replay", dryRun="1")
-        assert res.status_code == 200
-    assert res.get_json()["match"]["stage"] == "Smashville"
+    answer = watch(client, "replay", script, dryRun="1")
+    assert answer["card"]["winner"] == "Matt", "shown, but not queued"
     assert client.get("/api/vision/pending").get_json()["pending"] == []
     assert saved_frames(service) == before
     events = [
         json.loads(line)
         for line in Path(service.store.log_path).read_text().splitlines()
     ]
-    assert [e["dryRun"] for e in events] == [True, True]
+    assert {e["dryRun"] for e in events} == {True}
 
 
 def test_gameplay_frames_saved_for_training_are_capped_per_match(vision_env):
@@ -793,10 +725,7 @@ def test_extractor_turns_thinking_off_and_parses_reply():
     body = {
         "screen_type": "gameplay",
         "stage": "Smashville",
-        "left_character": None,
-        "right_character": None,
         "winner_side": None,
-        "winner_stocks_remaining": None,
         "left_tag": "wimwam",
         "right_tag": None,
         "confidence": 0.8,
@@ -819,8 +748,24 @@ def test_extractor_returns_platform_positions():
     assert _extractor_with(client).platforms(b"jpeg") == [Platform(300, 400, 200)]
 
 
+def test_extractor_limits_fighters_to_the_roster():
+    body = {"left": "Fox", "right": "Kirby"}
+    client = _FakeClient("end_turn", [_Block(json.dumps(body))])
+    assert _extractor_with(client).fighters(tv_picture(3, 3)) == body
+    schema = client.request["output_config"]["format"]["schema"]
+    assert schema["properties"]["left"]["enum"] == KNOWN_CHARACTERS
+
+
+def test_extractor_does_not_ask_for_fighters_without_a_roster():
+    client = _FakeClient("end_turn", [])
+    extractor = vision.VisionExtractor("key", lambda: [])
+    extractor._client = client
+    assert extractor.fighters(tv_picture(3, 3)) == {}
+    assert client.request == {}
+
+
 def test_prompt_names_every_stage_for_the_stage_select_screen():
     from vision_prompt import build_prompt
 
-    prompt = build_prompt(KNOWN_CHARACTERS)
+    prompt = build_prompt()
     assert all(stage in prompt for stage in CANONICAL_STAGES)

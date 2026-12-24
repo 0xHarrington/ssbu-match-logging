@@ -1,5 +1,6 @@
-// Live answer to "what stage is this?", plus the matches seen so far.
-import type { SeenMatch } from './matchHistory';
+// Live answer to "what stage is this?", plus the matches seen so far and how
+// they ended.
+import { resultLabel, type SeenMatch } from './matchHistory';
 import { formatClock } from './replay';
 
 interface StageReadoutProps {
@@ -8,8 +9,10 @@ interface StageReadoutProps {
   timeline: 'clock' | 'recording';
 }
 
+const SKIPPED = { short: 'Skipped, too short', quit: 'Skipped, ended early' };
+
 function stageLabel(match: SeenMatch): string {
-  if (match.skipped) return 'Skipped, too short';
+  if (match.skipped) return SKIPPED[match.skipped];
   if (!match.stage) return 'Stage not clear yet';
   return match.stageConfirmed ? match.stage : `${match.stage}?`;
 }
@@ -63,7 +66,8 @@ export default function StageReadout({ matches, timeline }: StageReadoutProps) {
                 color: m.inMatch ? 'var(--aqua)' : 'var(--gray)',
               }}
             >
-              {m.inMatch ? 'playing' : 'ended'} · {timeLabel(m.firstSeen, timeline)} ·{' '}
+              {m.inMatch ? 'playing' : (resultLabel(m) ?? 'ended')} ·{' '}
+              {timeLabel(m.firstSeen, timeline)} ·{' '}
               {votes} {votes === 1 ? 'read' : 'reads'}
             </span>
           </div>
