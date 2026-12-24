@@ -1,54 +1,48 @@
-// CapturePage — hands-free auto-logging capture (plans/010 V0).
+// CapturePage — live monitor for a TV filmed by a propped phone or iPad
+// (plans/011; the confirm flow dates from plans/010).
 //
-// Prop the phone against the TV and hit Start. The page samples the rear
-// camera ~2x/s, downscales each frame to a 32x18 luminance grid, and fires a
-// keyframe upload when it sees a scene change followed by ~2s of stability —
-// which is exactly what the stage-select and results screens look like, and
-// what gameplay (constant motion) never looks like. The backend classifies
-// each keyframe with Haiku vision and assembles pending matches; they come
-// back through the pending poll as confirm cards. Nothing is written to the
-// CSV until a human taps Confirm.
+// The TV corners are marked once, every sample is straightened to a flat 16:9
+// picture, and one frame goes to the backend every few seconds. The backend
+// works out where matches start and end and which stage is being played.
+// A recording can stand in for the camera; replays are read-only and never
+// reach the match log. Nothing is logged until a human taps Confirm.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ChangeEvent, CSSProperties } from 'react';
+import { ApiError, getCharacters, getVisionPending, postVisionKeyframe } from './lib/api';
+import ConfirmCard from './capture/ConfirmCard';
+import CornerCalibrator from './capture/CornerCalibrator';
+import StageReadout from './capture/StageReadout';
 import {
-  confirmVisionPending,
-  discardVisionPending,
-  getCharacters,
-  getVisionPending,
-  postVisionKeyframe,
-  ApiError,
-} from './lib/api';
-import { ACTIVE_STAGES } from './lib/stages';
-import { StageGrid, StocksPicker, WinnerPicker } from './session/components/formControls';
-import CharacterPicker from './session/components/CharacterPicker';
+  DEFAULT_QUAD,
+  isUsableQuad,
+  parseQuad,
+  quadWidthPx,
+  type Quad,
+} from './capture/homography';
+import { recordMatch, type SeenMatch } from './capture/matchHistory';
+import { Rectifier } from './capture/rectifier';
+import { formatClock, replayTimes, seekTo } from './capture/replay';
 import { EMPTY_USAGE, type CharacterUsage } from './session/characterOrder';
-import { PLAYER_HEX } from './session/palette';
-import type { Player, VisionPendingMatch } from './types';
+import type { VisionKeyframeResult, VisionMatchState, VisionPendingMatch } from './types';
 
-// Detector tuning (see plans/010; revisit after the first live session).
-const SAMPLE_MS = 500;
-const GRID_W = 32;
-const GRID_H = 18;
-const SPIKE_THRESHOLD = 18; // mean abs luminance diff that reads as a scene cut
-const STABLE_THRESHOLD = 5; // below this the screen counts as static
-const STABLE_MS = 2000; // how long it must stay static before we upload
-const RESEND_MIN_DIFF = 6; // don't re-upload a near-identical screen
-const UPLOAD_MAX_EDGE = 1280;
-const RETRY_QUEUE_MAX = 20;
+const SAMPLE_INTERVAL_SEC = 5;
 const PENDING_POLL_MS = 3000;
+// Half of the game's own 1920 px. Below this, small text is unlikely to read.
+const MIN_TV_WIDTH_PX = 960;
+const MAX_REPLAY_FAILURES = 3;
+// Height taken by the app header and page title above the preview.
+const CHROME_PX = 130;
+const QUAD_KEY = 'capture.quad';
+const SIDE_KEY = 'capture.mattSide';
 
 type MattSide = 'left' | 'right';
+type Source = { kind: 'camera' } | { kind: 'file'; file: File; url: string };
 
-const REVIEW_LABELS: Record<string, string> = {
-  left_character: 'fighters',
-  right_character: 'fighters',
-  stage: 'stage',
-  stocksRemaining: 'stocks',
-};
-
-function meanAbsDiff(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
-  return sum / a.length;
+interface ReplayRead {
+  t: number;
+  screenType?: string;
+  match?: VisionMatchState;
+  error?: string;
 }
 
 interface WakeLockSentinelLike {
@@ -58,44 +52,66 @@ type WakeLockNavigator = Navigator & {
   wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
 };
 
+const newSessionId = () =>
+  typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `cap-${Date.now()}`;
+
+/** Errors no later frame can get past: vision not set up, or budget spent. */
+const isFatal = (err: unknown): err is ApiError =>
+  err instanceof ApiError && (err.status === 429 || err.status === 503);
+
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : 'Read failed');
+
+const primaryButton = (active: boolean): CSSProperties => ({
+  flex: 1.6,
+  background: active ? 'var(--aqua)' : 'var(--card)',
+  border: active ? 'none' : '1px solid var(--border-light)',
+  borderRadius: 14,
+  padding: 14,
+  color: active ? '#1b1817' : 'var(--fg)',
+  fontWeight: 700,
+  fontSize: 15,
+  cursor: 'pointer',
+  fontFamily: 'var(--font-display)',
+});
+
 export default function CapturePage() {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const gridCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const uploadCanvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  // Detector state lives in refs — it mutates every 500ms and must not rerender.
-  const prevGridRef = useRef<Uint8ClampedArray | null>(null);
-  const lastSentGridRef = useRef<Uint8ClampedArray | null>(null);
-  const armedRef = useRef(false);
-  const stableSinceRef = useRef<number | null>(null);
-  const inFlightRef = useRef(0);
-  const retryQueueRef = useRef<Blob[]>([]);
+  const rectifierRef = useRef<Rectifier | null>(null);
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
-  const captureSessionIdRef = useRef(
-    typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `cap-${Date.now()}`,
-  );
+  const sessionIdRef = useRef(newSessionId());
+  const inFlightRef = useRef(false);
+  const runIdRef = useRef(0); // bumped on stop, so a running replay notices
+  const replayReadsRef = useRef<ReplayRead[]>([]);
 
+  const [source, setSource] = useState<Source | null>(null);
+  const [frameSize, setFrameSize] = useState<{ w: number; h: number } | null>(null);
+  const [quad, setQuad] = useState<Quad>(
+    () => parseQuad(localStorage.getItem(QUAD_KEY)) ?? DEFAULT_QUAD,
+  );
   const [running, setRunning] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [fatal, setFatal] = useState<string | null>(null); // budget hit / not configured
+  const [progress, setProgress] = useState<{ t: number; total: number } | null>(null);
+  const [replayDone, setReplayDone] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const [lastScreen, setLastScreen] = useState<string | null>(null);
   const [callsToday, setCallsToday] = useState<number | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [matches, setMatches] = useState<readonly SeenMatch[]>([]);
   const [pending, setPending] = useState<VisionPendingMatch[]>([]);
   const [characters, setCharacters] = useState<string[]>([]);
   const [charUsage, setCharUsage] = useState<CharacterUsage>(EMPTY_USAGE);
   const [mattSide, setMattSide] = useState<MattSide>(
-    () => (localStorage.getItem('capture.mattSide') as MattSide) || 'left',
+    () => (localStorage.getItem(SIDE_KEY) as MattSide) || 'left',
   );
 
+  const usable = isUsableQuad(quad);
+  const quadRef = useRef(quad);
+  quadRef.current = quad;
   const mattSideRef = useRef(mattSide);
   mattSideRef.current = mattSide;
 
+  useEffect(() => localStorage.setItem(SIDE_KEY, mattSide), [mattSide]);
   useEffect(() => {
-    localStorage.setItem('capture.mattSide', mattSide);
-  }, [mattSide]);
+    if (usable) localStorage.setItem(QUAD_KEY, JSON.stringify(quad));
+  }, [quad, usable]);
 
   // Roster + per-player pick counts for the confirm card's character pickers,
   // which list each player's most-played fighters first.
@@ -126,102 +142,35 @@ export default function CapturePage() {
     return () => clearInterval(t);
   }, [refreshPending]);
 
-  const uploadKeyframe = useCallback(
-    async (blob: Blob) => {
-      inFlightRef.current += 1;
-      setUploading(true);
-      try {
-        const res = await postVisionKeyframe(blob, {
-          captureSessionId: captureSessionIdRef.current,
-          mattSide: mattSideRef.current,
-        });
-        setLastScreen(res.screenType);
-        setCallsToday(res.callsToday);
-        if (res.pendingCount > 0) refreshPending();
-        // A successful call is the moment to drain one queued retry.
-        const queued = retryQueueRef.current.shift();
-        if (queued) void uploadKeyframe(queued);
-      } catch (err) {
-        if (err instanceof ApiError && (err.status === 429 || err.status === 503)) {
-          setFatal(err.message);
-          setRunning(false);
-        } else if (retryQueueRef.current.length < RETRY_QUEUE_MAX) {
-          retryQueueRef.current.push(blob);
-        }
-      } finally {
-        inFlightRef.current -= 1;
-        setUploading(false);
+  /** Straightens the current picture, sends it, and records the answer. */
+  const readFrame = useCallback(
+    async (at: number, dryRun: boolean): Promise<VisionKeyframeResult> => {
+      const video = videoRef.current;
+      if (!video) throw new Error('No video');
+      if (!rectifierRef.current || rectifierRef.current.lost) {
+        rectifierRef.current = new Rectifier();
       }
+      const sessionId = sessionIdRef.current;
+      const blob = await rectifierRef.current.toJpeg(video, quadRef.current);
+      const res = await postVisionKeyframe(blob, {
+        captureSessionId: sessionId,
+        mattSide: mattSideRef.current,
+        dryRun,
+      });
+      // A late answer from a run that has since been reset.
+      if (sessionIdRef.current !== sessionId) return res;
+      setLastScreen(res.screenType);
+      setCallsToday(res.callsToday);
+      setMatches((seen) => recordMatch(seen, res.match, at));
+      return res;
     },
-    [refreshPending],
+    [],
   );
 
-  const captureAndUpload = useCallback(() => {
-    const video = videoRef.current;
-    if (!video || video.videoWidth === 0 || inFlightRef.current > 2) return;
-    const canvas =
-      uploadCanvasRef.current ?? (uploadCanvasRef.current = document.createElement('canvas'));
-    const scale = Math.min(1, UPLOAD_MAX_EDGE / Math.max(video.videoWidth, video.videoHeight));
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(
-      (blob) => {
-        if (blob) void uploadKeyframe(blob);
-      },
-      'image/jpeg',
-      0.8,
-    );
-  }, [uploadKeyframe]);
-
-  // The sampler: scene-change spike -> armed; then sustained stability fires.
-  const sample = useCallback(() => {
-    const video = videoRef.current;
-    if (!video || video.videoWidth === 0 || document.hidden) return;
-    const canvas =
-      gridCanvasRef.current ?? (gridCanvasRef.current = document.createElement('canvas'));
-    canvas.width = GRID_W;
-    canvas.height = GRID_H;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, GRID_W, GRID_H);
-    const { data } = ctx.getImageData(0, 0, GRID_W, GRID_H);
-    const grid = new Uint8ClampedArray(GRID_W * GRID_H);
-    for (let i = 0; i < grid.length; i++) {
-      const o = i * 4;
-      grid[i] = (data[o] + data[o + 1] + data[o + 2]) / 3;
-    }
-
-    const prev = prevGridRef.current;
-    prevGridRef.current = grid;
-    if (!prev) return;
-
-    const diff = meanAbsDiff(grid, prev);
-    if (diff > SPIKE_THRESHOLD) {
-      armedRef.current = true;
-      stableSinceRef.current = null;
-      return;
-    }
-    if (!armedRef.current) return;
-    if (diff > STABLE_THRESHOLD) {
-      stableSinceRef.current = null;
-      return;
-    }
-    if (stableSinceRef.current === null) {
-      stableSinceRef.current = Date.now();
-      return;
-    }
-    if (Date.now() - stableSinceRef.current < STABLE_MS) return;
-
-    armedRef.current = false;
-    stableSinceRef.current = null;
-    const lastSent = lastSentGridRef.current;
-    if (lastSent && meanAbsDiff(grid, lastSent) < RESEND_MIN_DIFF) return;
-    lastSentGridRef.current = grid;
-    captureAndUpload();
-  }, [captureAndUpload]);
+  const releaseWakeLock = useCallback(() => {
+    void wakeLockRef.current?.release().catch(() => undefined);
+    wakeLockRef.current = null;
+  }, []);
 
   const acquireWakeLock = useCallback(async () => {
     try {
@@ -233,21 +182,42 @@ export default function CapturePage() {
   }, []);
 
   const stop = useCallback(() => {
+    runIdRef.current += 1;
     setRunning(false);
-    const video = videoRef.current;
-    const stream = video?.srcObject as MediaStream | null;
-    stream?.getTracks().forEach((t) => t.stop());
-    if (video) video.srcObject = null;
-    void wakeLockRef.current?.release().catch(() => undefined);
-    wakeLockRef.current = null;
-    prevGridRef.current = null;
-    armedRef.current = false;
-    stableSinceRef.current = null;
-  }, []);
+    setProgress(null);
+    releaseWakeLock();
+  }, [releaseWakeLock]);
 
-  const start = useCallback(async () => {
-    setCameraError(null);
-    setFatal(null);
+  const closeSource = useCallback(() => {
+    stop();
+    const video = videoRef.current;
+    if (video) {
+      (video.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
+      video.srcObject = null;
+      video.removeAttribute('src');
+      video.load();
+    }
+    setSource((old) => {
+      if (old?.kind === 'file') URL.revokeObjectURL(old.url);
+      return null;
+    });
+    setFrameSize(null);
+  }, [stop]);
+
+  // Turn the camera off when leaving the page.
+  useEffect(() => closeSource, [closeSource]);
+
+  const resetReadings = () => {
+    sessionIdRef.current = newSessionId();
+    replayReadsRef.current = [];
+    setMatches([]);
+    setLastScreen(null);
+    setReplayDone(false);
+    setProblem(null);
+  };
+
+  const openCamera = async () => {
+    setProblem(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -261,42 +231,133 @@ export default function CapturePage() {
       if (!video) return;
       video.srcObject = stream;
       await video.play();
-      await acquireWakeLock();
-      setRunning(true);
+      setSource({ kind: 'camera' });
     } catch (err) {
-      setCameraError(
+      setProblem(
         err instanceof Error && err.name === 'NotAllowedError'
-          ? 'Camera permission denied — allow camera access and try again.'
+          ? 'Camera permission denied. Allow camera access and try again.'
           : 'Could not open the camera on this device.',
       );
     }
-  }, [acquireWakeLock]);
+  };
 
-  // Sampling loop while running.
+  const openFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const video = videoRef.current;
+    if (!file || !video) return;
+    closeSource();
+    resetReadings();
+    const url = URL.createObjectURL(file);
+    video.src = url;
+    setSource({ kind: 'file', file, url });
+  };
+
+  const runReplay = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const runId = runIdRef.current;
+    const sessionId = sessionIdRef.current;
+    let failures = 0;
+    for (const t of replayTimes(video.duration, SAMPLE_INTERVAL_SEC)) {
+      if (runIdRef.current !== runId) break;
+      setProgress({ t, total: video.duration });
+      try {
+        await seekTo(video, t);
+        const res = await readFrame(t, true);
+        replayReadsRef.current.push({ t, screenType: res.screenType, match: res.match });
+        failures = 0;
+      } catch (err) {
+        failures += 1;
+        replayReadsRef.current.push({ t, error: messageOf(err) });
+        if (isFatal(err) || failures >= MAX_REPLAY_FAILURES) {
+          setProblem(`Replay stopped at ${formatClock(t)}: ${messageOf(err)}`);
+          break;
+        }
+      }
+    }
+    // Stopping early still leaves the reads so far to download.
+    if (sessionIdRef.current === sessionId) setReplayDone(true);
+    if (runIdRef.current === runId) stop();
+  }, [readFrame, stop]);
+
+  const start = () => {
+    resetReadings();
+    setRunning(true);
+    void acquireWakeLock();
+    if (source?.kind === 'file') void runReplay();
+  };
+
+  const live = running && source?.kind === 'camera';
+
+  // Live sampling. One read at a time, so answers arrive in order.
   useEffect(() => {
-    if (!running) return;
-    const t = setInterval(sample, SAMPLE_MS);
+    if (!live) return;
+    const sample = async () => {
+      if (inFlightRef.current || document.hidden) return;
+      inFlightRef.current = true;
+      try {
+        const res = await readFrame(Date.now() / 1000, false);
+        setProblem(null);
+        if (res.pendingCount > 0) refreshPending();
+      } catch (err) {
+        setProblem(messageOf(err));
+        if (isFatal(err)) stop();
+      } finally {
+        inFlightRef.current = false;
+      }
+    };
+    void sample();
+    const t = setInterval(() => void sample(), SAMPLE_INTERVAL_SEC * 1000);
     return () => clearInterval(t);
-  }, [running, sample]);
+  }, [live, readFrame, refreshPending, stop]);
 
-  // Reacquire the wake lock when the tab returns to the foreground.
+  // The browser drops the wake lock whenever the page is hidden.
   useEffect(() => {
     const onVisible = () => {
-      if (!document.hidden && running && wakeLockRef.current === null) {
-        void acquireWakeLock();
-      }
+      if (!document.hidden && running) void acquireWakeLock();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [running, acquireWakeLock]);
 
-  // Stop the camera when leaving the page.
-  useEffect(() => stop, [stop]);
+  const downloadReplay = () => {
+    if (source?.kind !== 'file') return;
+    const report = {
+      file: source.file.name,
+      fileLastModified: source.file.lastModified,
+      durationSec: videoRef.current?.duration ?? null,
+      intervalSec: SAMPLE_INTERVAL_SEC,
+      quad,
+      matches,
+      reads: replayReadsRef.current,
+    };
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }),
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${source.file.name.replace(/\.[^.]+$/, '')}-replay.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
-  const active = pending[0] ?? null;
+  const aspect = frameSize ? frameSize.w / frameSize.h : 16 / 9;
+  const tvWidth = frameSize ? Math.round(quadWidthPx(quad, frameSize.w, frameSize.h)) : null;
+  const tvTooSmall = usable && tvWidth !== null && tvWidth < MIN_TV_WIDTH_PX;
+  const activeCard = pending[0] ?? null;
+
+  let hint = 'Prop the phone sideways so the TV fills the picture, then open the camera.';
+  if (source && !usable) hint = 'Drag the rings back onto the four corners of the TV picture.';
+  else if (source && tvTooSmall)
+    hint = `The TV is only ${tvWidth} px wide here, so small text may not read. Move closer or turn the phone sideways.`;
+  else if (source && !running) hint = 'Drag the four rings onto the corners of the TV picture, then start.';
+  else if (source?.kind === 'file') hint = 'Replays only read the video. Nothing is logged.';
+  else if (source)
+    hint = `Reading the screen every ${SAMPLE_INTERVAL_SEC} seconds. Matches are logged only after you confirm them.`;
 
   return (
-    <div style={{ maxWidth: 560, margin: '0 auto', padding: '18px 16px 40px' }}>
+    <div style={{ maxWidth: 1080, margin: '0 auto', padding: '14px 16px 40px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
         <span
           style={{
@@ -318,16 +379,26 @@ export default function CapturePage() {
         >
           Auto Capture
         </h1>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', marginLeft: 'auto' }}>
-          {callsToday !== null ? `${callsToday} calls today` : 'V0'}
-        </span>
+        {callsToday !== null && (
+          <span
+            style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', marginLeft: 'auto' }}
+          >
+            {callsToday} reads today
+          </span>
+        )}
       </div>
 
-      {/* Camera preview */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 16px', alignItems: 'flex-start' }}>
+      {/* The box takes the video's own shape, so corner positions map 1:1. Its
+          width is capped by screen height, so a phone held sideways shows the
+          whole picture with the controls beside it. */}
       <div
         style={{
           position: 'relative',
-          aspectRatio: '16/9',
+          flex: '1 1 420px',
+          minWidth: 'min(100%, 300px)',
+          maxWidth: `calc((100dvh - ${CHROME_PX}px) * ${aspect})`,
+          aspectRatio: aspect,
           borderRadius: 16,
           overflow: 'hidden',
           background: 'var(--deep2)',
@@ -339,95 +410,94 @@ export default function CapturePage() {
           ref={videoRef}
           playsInline
           muted
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: running ? 'block' : 'none' }}
+          preload="auto"
+          onLoadedMetadata={(e) =>
+            setFrameSize({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })
+          }
+          onResize={(e) =>
+            // Fires when the phone is rotated mid-stream.
+            setFrameSize({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })
+          }
+          onError={() => {
+            if (videoRef.current?.getAttribute('src')) {
+              setProblem('This browser could not read that video.');
+            }
+          }}
+          style={{ width: '100%', height: '100%', display: source ? 'block' : 'none' }}
         />
-        {!running && (
-          <div
+        {source && <CornerCalibrator quad={quad} usable={usable} onChange={setQuad} />}
+        {running && (
+          <span
             style={{
               position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexDirection: 'column',
-              gap: 8,
-              color: 'var(--gray)',
-              fontSize: 13,
-              textAlign: 'center',
-              padding: 20,
+              bottom: 10,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              whiteSpace: 'nowrap',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 10,
+              color: 'var(--fg)',
+              background: 'rgba(12,10,9,0.72)',
+              borderRadius: 8,
+              padding: '4px 8px',
+              pointerEvents: 'none',
             }}
           >
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, letterSpacing: 1, color: 'var(--aqua)' }}>
-              ◉ CAMERA AUTO-LOG
-            </div>
-            Prop the phone so the TV fills the frame, then press Start. Keep the
-            screen on — matches confirm right here.
-          </div>
+            {progress ? `${formatClock(progress.t)} / ${formatClock(progress.total)} · ` : ''}
+            {lastScreen ? `saw: ${lastScreen.replace('_', ' ')}` : 'reading…'}
+          </span>
         )}
-        {running && (
+      </div>
+
+      <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+      <div style={{ fontSize: 13, color: 'var(--gray)', lineHeight: 1.5, marginBottom: 12 }}>
+        {hint}
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+        {!source && (
           <>
-            <div
-              style={{
-                position: 'absolute',
-                left: '4%',
-                right: '4%',
-                height: 2,
-                background: 'linear-gradient(90deg,transparent,#8ec07c,transparent)',
-                animation: 'captureScan 2.2s ease-in-out infinite alternate',
-              }}
-            />
-            <div
-              style={{
-                position: 'absolute',
-                bottom: 10,
-                left: 10,
-                display: 'flex',
-                gap: 8,
-                fontFamily: 'var(--font-mono)',
-                fontSize: 10,
-                color: 'var(--fg)',
-              }}
+            <button onClick={() => void openCamera()} style={primaryButton(true)}>
+              Open camera
+            </button>
+            <label style={{ ...primaryButton(false), flex: 1, textAlign: 'center' }}>
+              Replay a video
+              <input type="file" accept="video/*" onChange={openFile} style={{ display: 'none' }} />
+            </label>
+          </>
+        )}
+        {source && (
+          <>
+            <button
+              onClick={running ? stop : start}
+              disabled={!running && !usable}
+              style={{ ...primaryButton(!running), opacity: !running && !usable ? 0.5 : 1 }}
             >
-              <span style={{ background: 'rgba(12,10,9,0.72)', borderRadius: 8, padding: '4px 8px' }}>
-                {uploading ? 'reading…' : lastScreen ? `saw: ${lastScreen.replace('_', ' ')}` : 'scanning'}
-              </span>
-              {pending.length > 0 && (
-                <span style={{ background: 'rgba(12,10,9,0.72)', borderRadius: 8, padding: '4px 8px', color: 'var(--aqua)' }}>
-                  {pending.length} to confirm
-                </span>
-              )}
-            </div>
+              {running ? 'Stop' : source.kind === 'file' ? 'Start replay' : 'Start monitoring'}
+            </button>
+            {!running && replayDone && (
+              <button onClick={downloadReplay} style={{ ...primaryButton(false), flex: 1 }}>
+                Download results
+              </button>
+            )}
+            {!running && (
+              <button onClick={closeSource} style={{ ...primaryButton(false), flex: 1 }}>
+                Close
+              </button>
+            )}
           </>
         )}
       </div>
 
-      {/* Controls */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
-        <button
-          onClick={running ? stop : () => void start()}
-          style={{
-            flex: 1.6,
-            background: running ? 'var(--card)' : 'var(--aqua)',
-            border: running ? '1px solid var(--border-light)' : 'none',
-            borderRadius: 14,
-            padding: 14,
-            color: running ? 'var(--fg)' : '#1b1817',
-            fontWeight: 700,
-            fontSize: 15,
-            cursor: 'pointer',
-            fontFamily: 'var(--font-display)',
-          }}
-        >
-          {running ? 'Stop capture' : 'Start capture'}
-        </button>
+      {source?.kind === 'camera' && (
         <div
           style={{
-            flex: 1,
             display: 'grid',
             gridTemplateColumns: '1fr 1fr',
             border: '1px solid var(--line)',
             borderRadius: 14,
             overflow: 'hidden',
+            marginBottom: 12,
           }}
         >
           {(['left', 'right'] as const).map((side) => (
@@ -438,7 +508,8 @@ export default function CapturePage() {
               style={{
                 border: 'none',
                 cursor: 'pointer',
-                fontSize: 11,
+                padding: 10,
+                fontSize: 12,
                 fontWeight: 600,
                 fontFamily: 'var(--font-display)',
                 background: mattSide === side ? 'var(--matt)' : 'var(--card)',
@@ -449,10 +520,11 @@ export default function CapturePage() {
             </button>
           ))}
         </div>
-      </div>
+      )}
 
-      {(cameraError || fatal) && (
+      {problem && (
         <div
+          role="alert"
           style={{
             background: 'var(--card)',
             border: '1px solid var(--red, #fb4934)',
@@ -463,227 +535,26 @@ export default function CapturePage() {
             marginBottom: 12,
           }}
         >
-          {cameraError ?? `${fatal} — you can still log matches manually.`}
+          {problem}
         </div>
       )}
 
-      <div style={{ fontSize: 12, color: 'var(--gray)', lineHeight: 1.5 }}>
-        Detection fires on static screens after a scene change — stage select
-        and the results screen — so normal gameplay costs nothing. Each match
-        pops a confirm card here; nothing is logged until you approve it.
+      <StageReadout
+        matches={matches}
+        timeline={source?.kind === 'file' ? 'recording' : 'clock'}
+      />
+      </div>
       </div>
 
-      {active && (
+      {activeCard && (
         <ConfirmCard
-          key={active.id}
-          item={active}
+          key={activeCard.id}
+          item={activeCard}
           characters={characters}
           charUsage={charUsage}
           onDone={refreshPending}
         />
       )}
-
-      <style>{`@keyframes captureScan { 0%{ top:6%;} 100%{ top:92%;} }`}</style>
-    </div>
-  );
-}
-
-// --- Confirm card ---------------------------------------------------------
-
-interface ConfirmCardProps {
-  item: VisionPendingMatch;
-  characters: string[];
-  charUsage: CharacterUsage;
-  onDone: () => void;
-}
-
-function ConfirmCard({ item, characters, charUsage, onDone }: ConfirmCardProps) {
-  const [shayneChar, setShayneChar] = useState(item.shayneCharacter ?? '');
-  const [mattChar, setMattChar] = useState(item.mattCharacter ?? '');
-  const [winner, setWinner] = useState<Player | null>(item.winner);
-  const [stocks, setStocks] = useState<number | null>(item.stocksRemaining);
-  const [stage, setStage] = useState(item.stage ?? '');
-  const [pickerFor, setPickerFor] = useState<Player | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const stages: string[] =
-    item.stage && !ACTIVE_STAGES.includes(item.stage as (typeof ACTIVE_STAGES)[number])
-      ? [item.stage, ...ACTIVE_STAGES]
-      : [...ACTIVE_STAGES];
-
-  const reviewHints = [...new Set(item.needsReview.map((k) => REVIEW_LABELS[k] ?? k))];
-  const ready = Boolean(shayneChar && mattChar && winner && stocks && stage);
-
-  const confirm = async () => {
-    if (!ready || !winner || !stocks) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await confirmVisionPending(item.id, {
-        shayneCharacter: shayneChar,
-        mattCharacter: mattChar,
-        winner,
-        stocksRemaining: stocks,
-        stage,
-      });
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to log match');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const discard = async () => {
-    setBusy(true);
-    try {
-      await discardVisionPending(item.id);
-      onDone();
-    } catch {
-      onDone(); // already gone (TTL/another device) — refresh either way
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 180,
-        background: 'rgba(12,10,9,0.82)',
-        backdropFilter: 'blur(3px)',
-        display: 'flex',
-        alignItems: 'flex-end',
-        justifyContent: 'center',
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: 560,
-          maxHeight: '92vh',
-          overflowY: 'auto',
-          background: 'var(--panel)',
-          border: '1px solid var(--border-light)',
-          borderRadius: '28px 28px 0 0',
-          padding: '20px 18px 28px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--aqua)', boxShadow: '0 0 8px var(--aqua)' }} />
-          <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--fg-light)', fontFamily: 'var(--font-display)' }}>
-            Match detected
-          </span>
-          <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)' }}>
-            {Math.round(item.confidence * 100)}% sure
-          </span>
-        </div>
-
-        {item.frameUrl && (
-          <img
-            src={item.frameUrl}
-            alt="Detected results screen"
-            style={{
-              width: '100%',
-              borderRadius: 12,
-              border: '1px solid var(--line)',
-              marginBottom: 12,
-              maxHeight: 160,
-              objectFit: 'cover',
-            }}
-          />
-        )}
-
-        {reviewHints.length > 0 && (
-          <div style={{ fontSize: 12, color: 'var(--yellow, #fabd2f)', marginBottom: 10 }}>
-            Couldn't read: {reviewHints.join(', ')} — double-check below.
-          </div>
-        )}
-
-        <div style={{ position: 'relative', marginBottom: 12 }}>
-          <WinnerPicker
-            shayneChar={shayneChar}
-            mattChar={mattChar}
-            value={winner}
-            onChange={setWinner}
-            layout="row"
-            onTokenClick={setPickerFor}
-          />
-          {pickerFor && (
-            <CharacterPicker
-              characters={characters}
-              usage={charUsage[pickerFor]}
-              current={pickerFor === 'Matt' ? mattChar : shayneChar}
-              accent={PLAYER_HEX[pickerFor]}
-              onSelect={(c) => {
-                (pickerFor === 'Matt' ? setMattChar : setShayneChar)(c);
-                setPickerFor(null);
-              }}
-              onClose={() => setPickerFor(null)}
-            />
-          )}
-        </div>
-
-        <div style={{ fontSize: 11, color: 'var(--gray)', margin: '0 0 6px 2px', fontFamily: 'var(--font-mono)' }}>
-          WINNER'S STOCKS LEFT
-        </div>
-        <div style={{ marginBottom: 12 }}>
-          <StocksPicker value={stocks} onChange={setStocks} padY={10} />
-        </div>
-
-        <div style={{ fontSize: 11, color: 'var(--gray)', margin: '0 0 6px 2px', fontFamily: 'var(--font-mono)' }}>
-          STAGE
-        </div>
-        <div style={{ marginBottom: 16 }}>
-          <StageGrid stages={stages} value={stage} onChange={setStage} />
-        </div>
-
-        {error && (
-          <div style={{ fontSize: 12, color: 'var(--red, #fb4934)', marginBottom: 10 }}>{error}</div>
-        )}
-
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button
-            onClick={() => void discard()}
-            disabled={busy}
-            style={{
-              flex: 1,
-              background: 'var(--card)',
-              border: '1px solid var(--border-light)',
-              borderRadius: 14,
-              padding: 14,
-              color: 'var(--gray)',
-              fontWeight: 600,
-              fontSize: 14,
-              cursor: 'pointer',
-              fontFamily: 'var(--font-display)',
-            }}
-          >
-            Discard
-          </button>
-          <button
-            onClick={() => void confirm()}
-            disabled={!ready || busy}
-            style={{
-              flex: 1.6,
-              background: ready ? 'var(--aqua)' : 'var(--card)',
-              border: ready ? 'none' : '1px solid var(--line)',
-              borderRadius: 14,
-              padding: 14,
-              color: ready ? '#1b1817' : 'var(--gray)',
-              fontWeight: 700,
-              fontSize: 14,
-              cursor: ready ? 'pointer' : 'default',
-              fontFamily: 'var(--font-display)',
-            }}
-          >
-            {busy ? 'Logging…' : 'Confirm & log'}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

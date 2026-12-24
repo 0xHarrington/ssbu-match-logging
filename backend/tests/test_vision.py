@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 
 import vision
+from match_tracker import MIN_REAL_READS, StageTracker
+from stage_matcher import Platform
 from vision import (
     CANONICAL_STAGES,
     DailyBudget,
@@ -310,7 +312,21 @@ class FakeExtractor:
         self.extractions = list(extractions)
 
     def extract(self, jpeg_bytes: bytes) -> FrameExtraction:
-        return self.extractions.pop(0)
+        self.last = self.extractions.pop(0)
+        return self.last
+
+
+class FakeStages:
+    """Sees whatever stage the scripted frame names."""
+
+    def __init__(self, service: Any):
+        self.service = service
+        self.real = service.stages
+        self.platform_checks: list[bool] = []
+
+    def read(self, jpeg_bytes: bytes, check_platforms: bool = True) -> str | None:
+        self.platform_checks.append(check_platforms)
+        return self.service.extractor.last.stage
 
 
 @pytest.fixture()
@@ -321,6 +337,10 @@ def vision_env(appmod: ModuleType, client):
     original_assembler = service.assembler
     original_queue = service.queue
     original_budget = service.budget
+    original_tracker = service.tracker
+    original_stages = service.stages
+    service.tracker = StageTracker()
+    service.stages = FakeStages(service)
     service.assembler = MatchAssembler(lambda: KNOWN_CHARACTERS)
     service.queue = PendingQueue()
     service.budget = DailyBudget()
@@ -332,6 +352,8 @@ def vision_env(appmod: ModuleType, client):
     service.assembler = original_assembler
     service.queue = original_queue
     service.budget = original_budget
+    service.tracker = original_tracker
+    service.stages = original_stages
 
 
 def post_keyframe(client, **form: Any):
@@ -353,12 +375,13 @@ def test_keyframe_to_confirm_full_flow(vision_env, appmod: ModuleType):
     service.extractor = FakeExtractor(
         [
             FrameExtraction("stage_select", stage="Hollow Bastion"),
-            FrameExtraction("gameplay"),
+            *[FrameExtraction("gameplay")] * MIN_REAL_READS,
             results_frame(),
         ]
     )
 
-    for expected_screen in ("stage_select", "gameplay", "results"):
+    screens = ["stage_select", *["gameplay"] * MIN_REAL_READS, "results"]
+    for expected_screen in screens:
         res = post_keyframe(client, mattSide="left", captureSessionId="t1")
         assert res.status_code == 200
         assert res.get_json()["screenType"] == expected_screen
@@ -400,7 +423,7 @@ def test_keyframe_to_confirm_full_flow(vision_env, appmod: ModuleType):
         for line in Path(service.store.log_path).read_text().splitlines()
     ]
     types = [e["type"] for e in events]
-    assert types.count("keyframe") == 3
+    assert types.count("keyframe") == len(screens)
     confirm = next(e for e in events if e["type"] == "confirm")
     assert confirm["final"]["stage"] == "Hollow Bastion"
     assert confirm["matchId"] == str(
@@ -580,3 +603,224 @@ def test_keyframe_bad_requests(vision_env):
     )
     assert res.status_code == 400  # no frame
     assert post_keyframe(client, mattSide="middle").status_code == 400
+
+
+# --- continuous monitor (plans/011 step 1) ---------------------------------
+
+
+def gameplay_frame(stage: str | None) -> FrameExtraction:
+    return FrameExtraction("gameplay", stage=stage, confidence=0.9)
+
+
+def saved_frames(service: Any) -> set[str]:
+    return {p.name for p in Path(service.store.frames_dir).iterdir()}
+
+
+def test_stage_voted_during_play_reaches_the_confirm_card(vision_env):
+    service, client = vision_env
+    service.extractor = FakeExtractor(
+        [
+            gameplay_frame("Smashville"),
+            gameplay_frame("Smashville"),
+            results_frame(),
+        ]
+    )
+    for _ in range(2):
+        res = post_keyframe(client, captureSessionId="m1")
+    assert res.get_json()["match"] == {
+        "number": 1,
+        "inMatch": True,
+        "stage": "Smashville",
+        "stageConfirmed": True,
+        "stageVotes": {"Smashville": 2},
+        "skipped": False,
+    }
+    post_keyframe(client, captureSessionId="m1")
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    assert item["stage"] == "Smashville"
+    assert "stage" not in item["needsReview"]
+
+
+def test_played_stage_beats_the_stage_select_highlight(vision_env):
+    service, client = vision_env
+    service.extractor = FakeExtractor(
+        [
+            FrameExtraction("stage_select", stage="Battlefield"),
+            *[gameplay_frame("Town & City")] * MIN_REAL_READS,
+            results_frame(),
+        ]
+    )
+    for _ in range(2 + MIN_REAL_READS):
+        post_keyframe(client, captureSessionId="m1")
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    assert item["stage"] == "Town & City"
+
+
+def test_unconfirmed_stage_is_flagged_not_logged(vision_env):
+    service, client = vision_env
+    service.extractor = FakeExtractor([gameplay_frame("Battlefield"), results_frame()])
+    post_keyframe(client, captureSessionId="m1")
+    post_keyframe(client, captureSessionId="m1")
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    assert item["stage"] is None
+    assert "stage" in item["needsReview"]
+
+
+def test_previous_match_stage_does_not_leak_into_the_next(vision_env):
+    service, client = vision_env
+    service.extractor = FakeExtractor(
+        [
+            gameplay_frame("Smashville"),
+            gameplay_frame("Smashville"),
+            FrameExtraction("other"),
+            FrameExtraction("other"),
+            *[gameplay_frame(None)] * MIN_REAL_READS,
+            results_frame(),
+        ]
+    )
+    for _ in range(5 + MIN_REAL_READS):
+        post_keyframe(client, captureSessionId="m1")
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    assert item["stage"] is None
+
+
+def test_a_thrown_game_makes_no_card_but_the_next_real_one_does(vision_env):
+    service, client = vision_env
+    lobby = FrameExtraction("other")
+    script = [
+        lobby,
+        *[gameplay_frame("Battlefield")] * (MIN_REAL_READS - 1),
+        results_frame(),
+        lobby,
+        FrameExtraction("stage_select", stage="Smashville"),
+        *[gameplay_frame(None)] * MIN_REAL_READS,
+        results_frame(),
+    ]
+    service.extractor = FakeExtractor(script)
+    before = saved_frames(service)
+    cards = []
+    for _ in script:
+        res = post_keyframe(client, captureSessionId="m1").get_json()
+        cards.append(res["pendingCount"])
+    first_result = MIN_REAL_READS
+    assert cards[first_result] == 0 and cards[-1] == 1
+    item = client.get("/api/vision/pending").get_json()["pending"][0]
+    assert item["stage"] == "Smashville"
+    # Three gameplay frames from each game, one stage select, one results screen.
+    assert len(saved_frames(service) - before) == 8
+
+
+def test_platform_checks_stop_once_the_stage_is_confirmed(vision_env):
+    service, client = vision_env
+    service.extractor = FakeExtractor([gameplay_frame("Battlefield")] * 4)
+    for _ in range(4):
+        post_keyframe(client, captureSessionId="m1")
+    assert service.stages.platform_checks == [True, True, False, False]
+
+
+def test_a_failed_platform_check_costs_a_vote_not_the_read(vision_env, monkeypatch):
+    service, client = vision_env
+    service.extractor = FakeExtractor([gameplay_frame(None)])
+    service.stages = service.stages.real
+    monkeypatch.setattr(service.stages._matcher, "scenery", lambda *_: "Battlefield")
+    service.extractor.platforms = lambda _: (_ for _ in ()).throw(RuntimeError("busy"))
+    res = post_keyframe(client, captureSessionId="m1")
+    assert res.status_code == 200
+    assert res.get_json()["match"]["stageVotes"] == {}
+
+
+def test_dry_run_reads_but_never_queues_or_saves(vision_env):
+    service, client = vision_env
+    service.extractor = FakeExtractor(
+        [gameplay_frame("Smashville"), results_frame(stage="Smashville")]
+    )
+    before = saved_frames(service)
+    for _ in range(2):
+        res = post_keyframe(client, captureSessionId="replay", dryRun="1")
+        assert res.status_code == 200
+    assert res.get_json()["match"]["stage"] == "Smashville"
+    assert client.get("/api/vision/pending").get_json()["pending"] == []
+    assert saved_frames(service) == before
+    events = [
+        json.loads(line)
+        for line in Path(service.store.log_path).read_text().splitlines()
+    ]
+    assert [e["dryRun"] for e in events] == [True, True]
+
+
+def test_gameplay_frames_saved_for_training_are_capped_per_match(vision_env):
+    service, client = vision_env
+    n = vision.GAMEPLAY_FRAMES_SAVED_PER_MATCH + 3
+    service.extractor = FakeExtractor([gameplay_frame("Smashville")] * n)
+    before = saved_frames(service)
+    for _ in range(n):
+        post_keyframe(client, captureSessionId="m1")
+    added = saved_frames(service) - before
+    assert len(added) == vision.GAMEPLAY_FRAMES_SAVED_PER_MATCH
+
+
+# --- extractor request ------------------------------------------------------
+
+
+class _Block:
+    def __init__(self, text: str) -> None:
+        self.type = "text"
+        self.text = text
+
+
+class _FakeClient:
+    """Records the request and returns one scripted response."""
+
+    def __init__(self, stop_reason: str, content: list[Any]) -> None:
+        self.request: dict[str, Any] = {}
+        self._response = type(
+            "Response", (), {"stop_reason": stop_reason, "content": content}
+        )()
+        self.messages = self
+
+    def create(self, **kwargs: Any) -> Any:
+        self.request = kwargs
+        return self._response
+
+
+def _extractor_with(client: _FakeClient) -> vision.VisionExtractor:
+    extractor = vision.VisionExtractor("key", known)
+    extractor._client = client
+    return extractor
+
+
+def test_extractor_turns_thinking_off_and_parses_reply():
+    body = {
+        "screen_type": "gameplay",
+        "stage": "Smashville",
+        "left_character": None,
+        "right_character": None,
+        "winner_side": None,
+        "winner_stocks_remaining": None,
+        "left_tag": "wimwam",
+        "right_tag": None,
+        "confidence": 0.8,
+    }
+    client = _FakeClient("end_turn", [_Block(json.dumps(body))])
+    extraction = _extractor_with(client).extract(b"jpeg")
+    assert extraction.stage == "Smashville" and extraction.left_tag == "wimwam"
+    assert client.request["thinking"] == {"type": "disabled"}
+
+
+def test_extractor_reports_a_reply_without_text():
+    client = _FakeClient("refusal", [])
+    with pytest.raises(RuntimeError, match="refusal"):
+        _extractor_with(client).extract(b"jpeg")
+
+
+def test_extractor_returns_platform_positions():
+    body = {"platforms": [{"x": 300, "y": 400, "width": 200}]}
+    client = _FakeClient("end_turn", [_Block(json.dumps(body))])
+    assert _extractor_with(client).platforms(b"jpeg") == [Platform(300, 400, 200)]
+
+
+def test_prompt_names_every_stage_for_the_stage_select_screen():
+    from vision_prompt import build_prompt
+
+    prompt = build_prompt(KNOWN_CHARACTERS)
+    assert all(stage in prompt for stage in CANONICAL_STAGES)

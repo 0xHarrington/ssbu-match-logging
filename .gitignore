@@ -13,6 +13,9 @@ archives/
 # backup files
 backups/
 
+# Session recordings (many GB each), never committed
+/data/
+
 # Markdown files (except README and docs/)
 *.md
 !README.md

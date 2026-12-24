@@ -142,10 +142,22 @@ export interface VisionPendingMatch {
   createdAt: number;
 }
 
+/** The current match as the server sees it, or the last one between matches. */
+export interface VisionMatchState {
+  number: number;
+  inMatch: boolean;
+  stage: string | null;
+  stageConfirmed: boolean;
+  stageVotes: Record<string, number>;
+  /** Ended within about 30 s: a thrown game, never offered for logging. */
+  skipped: boolean;
+}
+
 /** POST /api/vision/keyframe response. */
 export interface VisionKeyframeResult {
   success: boolean;
   screenType: string;
+  match: VisionMatchState;
   pendingCount: number;
   callsToday: number;
 }

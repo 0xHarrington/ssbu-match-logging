@@ -152,18 +152,24 @@ export const getCharacters = () =>
     all_characters: string[];
   }>('/api/characters');
 
-// --- Auto-logging vision (plans/010 V0) -----------------------------------
+// --- Auto-logging vision (plans/010, plans/011) ---------------------------
 
 /** Multipart keyframe upload — bypasses request() so the browser sets the
  *  multipart boundary itself. */
 export async function postVisionKeyframe(
   frame: Blob,
-  opts: { captureSessionId: string; mattSide: 'left' | 'right' },
+  opts: {
+    captureSessionId: string;
+    mattSide: 'left' | 'right';
+    /** Read and track only: nothing is queued, saved or logged. */
+    dryRun?: boolean;
+  },
 ): Promise<VisionKeyframeResult> {
   const form = new FormData();
   form.append('frame', frame, 'frame.jpg');
   form.append('captureSessionId', opts.captureSessionId);
   form.append('mattSide', opts.mattSide);
+  if (opts.dryRun) form.append('dryRun', '1');
   let res: Response;
   try {
     res = await fetch('/api/vision/keyframe', { method: 'POST', body: form });

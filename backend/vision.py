@@ -1,12 +1,13 @@
-"""Auto-logging V0: phone keyframes -> Claude Haiku vision extraction.
+"""Auto-logging: phone frames -> Claude Haiku vision extraction.
 
-Implements plans/010. The /capture page samples the phone camera, detects
-stable keyframes client-side, and POSTs them here. Each keyframe gets one
-Haiku structured-output call that classifies the screen and extracts match
-fields; a small per-capture-session state machine pairs the stage-select
-frame with the results frame into a pending match, which the phone confirms
-before anything touches the CSV (via the existing GameDataManager.add_game
-path — the CSV schema is untouched by this module).
+Started as plans/010, extended by plans/011. The /capture page straightens the
+TV picture and POSTs a frame every few seconds. Each frame gets one Haiku
+structured-output call that classifies the screen and extracts match fields.
+StageReader (stage_matcher.py) names the stage from the scenery, StageTracker
+(match_tracker.py) finds where matches start and end and votes on the stage,
+and MatchAssembler turns a results frame into a pending match, which
+the phone confirms before anything touches the CSV (via the existing
+GameDataManager.add_game path — the CSV schema is untouched by this module).
 
 Provenance (frames + extractions + human confirm/edit/discard actions) is
 appended to DATA_DIR/vision/log.jsonl with keyframes saved alongside; that
@@ -29,71 +30,29 @@ from typing import Any
 
 from flask import Blueprint, jsonify, request, send_from_directory
 
+from match_tracker import MatchView, StageTracker
+from stage_matcher import Platform, StageMatcher, StageReader
+from vision_prompt import (
+    CANONICAL_STAGES,
+    EXTRACTION_SCHEMA,
+    PLATFORM_PROMPT,
+    PLATFORM_SCHEMA,
+    build_prompt,
+)
+
 logger = logging.getLogger(__name__)
 
-VISION_MODEL = os.environ.get("VISION_MODEL", "claude-haiku-4-5")
-MAX_CALLS_PER_DAY = int(os.environ.get("VISION_MAX_CALLS_PER_DAY", "1500"))
+VISION_MODEL = os.environ.get("VISION_MODEL", "claude-haiku-5-5")
+# A 3.5 h session at one read per 5 s is ~2,500 reads.
+MAX_CALLS_PER_DAY = int(os.environ.get("VISION_MAX_CALLS_PER_DAY", "6000"))
 MAX_FRAME_BYTES = 4 * 1024 * 1024
 MAX_SAVED_FRAMES = 2000
 FRAME_PRUNE_BATCH = 200
 DUPLICATE_WINDOW_SECONDS = 180
 PENDING_TTL_SECONDS = 30 * 60
 
-# Every stage that has ever appeared in game_results.csv, plus the current
-# picker set (frontend/src/lib/stages.ts). Extraction output is normalized
-# against these; an unmatched stage is kept raw and flagged for review.
-CANONICAL_STAGES = [
-    "Battlefield",
-    "Small Battlefield",
-    "Final Destination",
-    "Pokemon Stadium 2",
-    "Smashville",
-    "Town & City",
-    "Kalos Pokemon League",
-    "Hollow Bastion",
-    "Yoshi's Story",
-    "Northern Cave",
-    "Yoshi's Island",
-]
-
-SCREEN_TYPES = [
-    "character_select",
-    "stage_select",
-    "gameplay",
-    "game_splash",
-    "results",
-    "other",
-]
-
-# Structured-output schema for the single classify+extract call per keyframe.
-EXTRACTION_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "screen_type": {"type": "string", "enum": SCREEN_TYPES},
-        "stage": {"type": ["string", "null"]},
-        "left_character": {"type": ["string", "null"]},
-        "right_character": {"type": ["string", "null"]},
-        "winner_side": {
-            "anyOf": [{"type": "string", "enum": ["left", "right"]}, {"type": "null"}]
-        },
-        "winner_stocks_remaining": {"type": ["integer", "null"]},
-        "left_tag": {"type": ["string", "null"]},
-        "right_tag": {"type": ["string", "null"]},
-        "confidence": {"type": "number"},
-    },
-    "required": [
-        "screen_type",
-        "stage",
-        "left_character",
-        "right_character",
-        "winner_side",
-        "winner_stocks_remaining",
-        "left_tag",
-        "right_tag",
-        "confidence",
-    ],
-    "additionalProperties": False,
-}
+# Gameplay frames kept per match as training data for a local stage reader.
+GAMEPLAY_FRAMES_SAVED_PER_MATCH = 3
 
 
 @dataclass(frozen=True)
@@ -131,41 +90,8 @@ def normalize_name(raw: str | None, canonical: list[str]) -> tuple[str | None, b
     return raw.strip(), False
 
 
-def _build_prompt(known_characters: list[str]) -> str:
-    stages = "\n".join(f"- {s}" for s in CANONICAL_STAGES)
-    chars = ", ".join(known_characters) if known_characters else "(none logged yet)"
-    return (
-        "This is a phone-camera photo of a TV showing Super Smash Bros. "
-        "Ultimate (or a menu around a match). Classify which screen it is and "
-        "extract what is readable. The photo may be skewed, glarey, or blurry "
-        "- that is expected.\n\n"
-        "screen_type definitions:\n"
-        "- character_select: the fighter selection grid\n"
-        "- stage_select: the stage selection grid (one stage highlighted)\n"
-        "- gameplay: a match in progress (damage percents visible)\n"
-        "- game_splash: the full-screen GAME! moment when a match ends\n"
-        "- results: the post-match results/victory screen (placements shown)\n"
-        "- other: anything else (menus, loading, no TV visible)\n\n"
-        "Field rules - never guess; use null when a field is not clearly "
-        "readable on THIS screen:\n"
-        "- stage: only from a stage_select screen (the highlighted stage) or "
-        "when unmistakable. Known stages in this household:\n"
-        f"{stages}\n"
-        "- left_character / right_character: the fighters for the left (P1) "
-        "and right (P2) player slots as displayed. Frequently played here: "
-        f"{chars}. Any other SSBU fighter is also possible.\n"
-        "- winner_side: on results/game_splash screens only - which side won "
-        "(left or right).\n"
-        "- winner_stocks_remaining: stock icons the winner still has "
-        "(1, 2, or 3), if visible.\n"
-        "- left_tag / right_tag: player name tags shown above the fighters or "
-        "on the results placements, if any.\n"
-        "- confidence: 0-1, your overall confidence in the extracted fields."
-    )
-
-
 class VisionExtractor:
-    """One Haiku structured-output call per keyframe.
+    """Haiku structured-output calls about one keyframe.
 
     The Anthropic client is created lazily so the app imports (and every
     non-vision route works) without the SDK key; `available` gates the
@@ -196,15 +122,16 @@ class VisionExtractor:
                 self._client = anthropic.Anthropic(api_key=self._api_key)
             return self._client
 
-    def extract(self, jpeg_bytes: bytes) -> FrameExtraction:
-        """Classify + extract one keyframe. Raises on API failure."""
-        client = self._get_client()
-        response = client.messages.create(
+    def _ask(
+        self, jpeg_bytes: bytes, prompt: str, schema: dict[str, Any]
+    ) -> dict[str, Any]:
+        """One question about one picture. Raises on API failure."""
+        image = base64.standard_b64encode(jpeg_bytes).decode("ascii")
+        response = self._get_client().messages.create(
             model=self._model,
             max_tokens=1024,
-            output_config={
-                "format": {"type": "json_schema", "schema": EXTRACTION_SCHEMA}
-            },
+            thinking={"type": "disabled"},
+            output_config={"format": {"type": "json_schema", "schema": schema}},
             messages=[
                 {
                     "role": "user",
@@ -214,21 +141,29 @@ class VisionExtractor:
                             "source": {
                                 "type": "base64",
                                 "media_type": "image/jpeg",
-                                "data": base64.standard_b64encode(jpeg_bytes).decode(
-                                    "ascii"
-                                ),
+                                "data": image,
                             },
                         },
-                        {
-                            "type": "text",
-                            "text": _build_prompt(self._known_characters()),
-                        },
+                        {"type": "text", "text": prompt},
                     ],
                 }
             ],
         )
-        text = next(b.text for b in response.content if b.type == "text")
-        data = json.loads(text)
+        text = next((b.text for b in response.content if b.type == "text"), None)
+        if text is None:
+            raise RuntimeError(f"no text in reply (stop: {response.stop_reason})")
+        return json.loads(text)
+
+    def platforms(self, jpeg_bytes: bytes) -> list[Platform]:
+        """Where the floating platforms are. Raises on API failure."""
+        data = self._ask(jpeg_bytes, PLATFORM_PROMPT, PLATFORM_SCHEMA)
+        return [Platform(**p) for p in data["platforms"]]
+
+    def extract(self, jpeg_bytes: bytes) -> FrameExtraction:
+        """Classify + extract one keyframe. Raises on API failure."""
+        data = self._ask(
+            jpeg_bytes, build_prompt(self._known_characters()), EXTRACTION_SCHEMA
+        )
         return FrameExtraction(
             screen_type=data.get("screen_type", "other"),
             stage=data.get("stage"),
@@ -280,9 +215,17 @@ class MatchAssembler:
         return None
 
     def handle(
-        self, capture_session_id: str, matt_side: str, extraction: FrameExtraction
+        self,
+        capture_session_id: str,
+        matt_side: str,
+        extraction: FrameExtraction,
+        played_stage: str | None = None,
     ) -> dict[str, Any] | None:
-        """Feed one extraction; returns pending-match fields on a new result."""
+        """Feed one extraction; returns pending-match fields on a new result.
+
+        `played_stage` is the stage confirmed from gameplay. It wins over the
+        stage-select highlight, which may only be where the cursor was.
+        """
         with self._lock:
             state = self._states.setdefault(capture_session_id, _CaptureState())
 
@@ -328,7 +271,7 @@ class MatchAssembler:
                 matt_char, shayne_char = right_char, left_char
                 winner = "Matt" if extraction.winner_side == "right" else "Shayne"
 
-            stage = state.pending_stage
+            stage = played_stage or state.pending_stage
             if stage is None and extraction.stage:
                 stage, stage_ok = normalize_name(extraction.stage, CANONICAL_STAGES)
                 if not stage_ok:
@@ -566,7 +509,9 @@ class VisionService:
     swap the extractor for a fake."""
 
     extractor: VisionExtractor
+    stages: StageReader
     assembler: MatchAssembler
+    tracker: StageTracker
     queue: PendingQueue
     store: VisionStore
     budget: DailyBudget
@@ -587,11 +532,22 @@ def create_vision_service(
             logger.warning("vision: could not load character list", exc_info=True)
             return []
 
+    def find_platforms(jpeg_bytes: bytes) -> list[Platform]:
+        if not service.budget.try_spend():
+            return []
+        try:
+            return service.extractor.platforms(jpeg_bytes)
+        except Exception as e:  # one lost vote; the next frame asks again
+            logger.warning(f"vision: platform check failed: {e}")
+            return []
+
     service = VisionService(
         extractor=VisionExtractor(
             os.environ.get("ANTHROPIC_API_KEY"), known_characters
         ),
+        stages=StageReader(StageMatcher.load(), find_platforms),
         assembler=MatchAssembler(known_characters),
+        tracker=StageTracker(),
         queue=PendingQueue(
             path=os.path.join(data_dir, "vision_pending.json"),
             atomic_replace=atomic_replace,
@@ -599,6 +555,17 @@ def create_vision_service(
         store=VisionStore(data_dir),
         budget=DailyBudget(),
     )
+
+    def see_stage(
+        capture_session_id: str, screen_type: str, jpeg_bytes: bytes
+    ) -> MatchView:
+        """Track this frame. Paid platform checks stop once the stage is known."""
+        now = service.tracker.current(capture_session_id)
+        settled = now.in_match and now.stage_confirmed
+        stage = None
+        if screen_type == "gameplay":
+            stage = service.stages.read(jpeg_bytes, check_platforms=not settled)
+        return service.tracker.observe(capture_session_id, screen_type, stage)
 
     bp = Blueprint("vision", __name__, url_prefix="/api/vision")
     # send_from_directory needs an absolute path when the app cwd differs.
@@ -626,6 +593,8 @@ def create_vision_service(
         if matt_side not in ("left", "right"):
             return jsonify({"success": False, "message": "Bad mattSide"}), 400
         capture_session_id = request.form.get("captureSessionId", "default")[:64]
+        # Replaying a recording: read and track, but never queue or save.
+        dry_run = request.form.get("dryRun") == "1"
 
         if not service.budget.try_spend():
             return (
@@ -648,18 +617,32 @@ def create_vision_service(
                 502,
             )
 
-        pending = service.assembler.handle(capture_session_id, matt_side, extraction)
+        match = see_stage(capture_session_id, extraction.screen_type, jpeg_bytes)
+        item: dict[str, Any] | None = None
         frame_name: str | None = None
-        if extraction.screen_type in ("stage_select", "results"):
-            frame_name = service.store.save_frame(jpeg_bytes)
-        item = service.queue.add(pending, frame_name) if pending else None
+        thrown = match.too_short and extraction.screen_type == "results"
+        if not dry_run and not thrown:
+            pending = service.assembler.handle(
+                capture_session_id,
+                matt_side,
+                extraction,
+                played_stage=match.stage if match.stage_confirmed else None,
+            )
+            if extraction.screen_type in ("stage_select", "results") or (
+                extraction.screen_type == "gameplay"
+                and match.gameplay_reads <= GAMEPLAY_FRAMES_SAVED_PER_MATCH
+            ):
+                frame_name = service.store.save_frame(jpeg_bytes)
+            item = service.queue.add(pending, frame_name) if pending else None
         service.store.log(
             {
                 "type": "keyframe",
                 "captureSessionId": capture_session_id,
+                "dryRun": dry_run,
                 "mattSide": matt_side,
                 "frame": frame_name,
                 "extraction": asdict(extraction),
+                "match": match.to_json(),
                 "pendingId": item["id"] if item else None,
             }
         )
@@ -667,6 +650,7 @@ def create_vision_service(
             {
                 "success": True,
                 "screenType": extraction.screen_type,
+                "match": match.to_json(),
                 "pendingCount": len(service.queue),
                 "callsToday": service.budget.spent_today,
             }
