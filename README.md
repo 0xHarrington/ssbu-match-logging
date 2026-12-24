@@ -65,14 +65,15 @@ flowchart LR
   (<720px) stacks the card over Session / Tape / All-time / History tabs under a
   slim top bar; medium (<1048px) puts the card beside those tabs with an icon
   ribbon; wide shows the full dashboard — cinematic VS scoreboard with character
-  rosters, on-deck matchup history (all-time / last-50 / this-session), session
+  rosters and matchup history (all-time / last-50 / this-session), both following
+  the fighters currently picked in the log card, plus session
   tiles, match feed, stages, and a one-click tearsheet. The sidebar expands from
   1220px (choice persisted per browser). Resizing never drops a half-entered
   match. Global all-time stats live on the All-time tab, keeping the homepage
   session-scoped. The UI is viewer-denominated: whoever logs in reads first
   everywhere, positive momentum/lead means they're ahead, and the brand accent
   takes their player color.
-- **Match logging**: fighter pickers pre-filled from the on-deck matchup, sticky
+- **Match logging**: fighter pickers pre-filled from the most recent game, sticky
   stage, winner + stocks, and a one-tap undo in the log card's header; logging
   refreshes the dashboard in place (no full-page reload). Every fighter picker
   (log card, match editors, capture confirm cards) lists that
