@@ -30,8 +30,10 @@ from typing import Any
 
 from flask import Blueprint, jsonify, request, send_from_directory
 
+from frame_colour import FrameColours, parse_percents
 from match_card import METER_SCREENS, build_card, sight, slug
 from match_tracker import GAMEPLAY, MatchTracker, Sighting
+from percent_timelines import PercentStore, disagreement
 from stage_matcher import Platform, StageMatcher, StageReader
 from stock_reader import Strip, icon_strips, portraits
 from vision_prompt import (
@@ -386,6 +388,7 @@ class VisionService:
 def create_vision_service(
     data_manager: Any,
     data_dir: str,
+    timelines: PercentStore,
     atomic_replace: Callable[[str, Callable[[str], None]], None] | None = None,
 ) -> VisionService:
     """Build the service + blueprint against the existing GameDataManager."""
@@ -463,6 +466,7 @@ def create_vision_service(
             picture=jpeg_bytes,
         )
 
+    colours = FrameColours(data_dir)
     bp = Blueprint("vision", __name__, url_prefix="/api/vision")
     # send_from_directory needs an absolute path when the app cwd differs.
     frames_dir_abs = os.path.abspath(service.store.frames_dir)
@@ -489,6 +493,10 @@ def create_vision_service(
         if matt_side not in ("left", "right"):
             return jsonify({"success": False, "message": "Bad mattSide"}), 400
         capture_session_id = request.form.get("captureSessionId", "default")[:64]
+        try:
+            percents = parse_percents(request.form.get("percents"))
+        except ValueError:
+            return jsonify({"success": False, "message": "Bad percents"}), 400
         # Replaying a recording: read and track, but never queue or save.
         dry_run = request.form.get("dryRun") == "1"
 
@@ -519,15 +527,22 @@ def create_vision_service(
         card = build_card(ended, capture_session_id, matt_side) if ended else None
         item: dict[str, Any] | None = None
         frame_name: str | None = None
+
+        def save_frame(jpeg: bytes) -> str:
+            name = service.store.save_frame(jpeg)
+            colours.save(capture_session_id, name, jpeg)
+            return name
+
         if not dry_run:
+            colours.see(capture_session_id, percents, jpeg_bytes)
             if extraction.screen_type in ("stage_select", "results") or (
                 extraction.screen_type == GAMEPLAY
                 and match.gameplay_reads <= GAMEPLAY_FRAMES_SAVED_PER_MATCH
             ):
-                frame_name = service.store.save_frame(jpeg_bytes)
+                frame_name = save_frame(jpeg_bytes)
             if ended and card:
                 # The last frame with both meters: names, fighters and stocks.
-                shot = service.store.save_frame(ended.picture or jpeg_bytes)
+                shot = save_frame(ended.picture or jpeg_bytes)
                 item = service.queue.add(card, shot)
         service.store.log(
             {
@@ -553,6 +568,13 @@ def create_vision_service(
             }
         )
 
+    def percents_say(item: dict[str, Any]) -> dict[str, Any] | None:
+        """Looked up each time, as the timeline can arrive after the card."""
+        session, number = item.get("captureSessionId"), item.get("matchNumber")
+        if not item.get("reading") or session is None or number is None:
+            return None
+        return disagreement(item, timelines.for_match(session, number))
+
     @bp.route("/pending", methods=["GET"])
     def vision_pending() -> Any:
         items = [
@@ -563,6 +585,7 @@ def create_vision_service(
                     if item.get("frameName")
                     else None
                 ),
+                "percentsSay": percents_say(item),
             }
             for item in service.queue.list()
         ]
@@ -649,7 +672,8 @@ def create_vision_service(
 
     @bp.route("/frames/<filename>", methods=["GET"])
     def vision_frame(filename: str) -> Any:
-        return send_from_directory(frames_dir_abs, filename)
+        folder = colours.folder_for(filename, frames_dir_abs)
+        return send_from_directory(folder, filename)
 
     service.blueprint = bp
     return service

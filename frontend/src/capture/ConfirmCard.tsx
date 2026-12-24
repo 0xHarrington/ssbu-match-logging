@@ -16,6 +16,14 @@ const REVIEW_LABELS: Record<string, string> = {
   stage: 'the stage',
 };
 
+function percentWarning({
+  winner,
+  stocksRemaining: stocks,
+}: NonNullable<VisionPendingMatch['percentsSay']>): string {
+  const left = stocks ? ` with ${stocks} stock${stocks === 1 ? '' : 's'} left` : '';
+  return `The damage percents disagree: they say ${winner} won${left}. Check below before you confirm.`;
+}
+
 interface ConfirmCardProps {
   item: VisionPendingMatch;
   characters: string[];
@@ -127,6 +135,12 @@ export default function ConfirmCard({ item, characters, charUsage, onDone }: Con
         {reviewHints.length > 0 && (
           <div style={{ fontSize: 12, color: 'var(--yellow, #fabd2f)', marginBottom: 10 }}>
             Not sure about {reviewHints.join(', ')}. Check below before you confirm.
+          </div>
+        )}
+
+        {item.percentsSay && (
+          <div style={{ fontSize: 12, color: 'var(--yellow, #fabd2f)', marginBottom: 10 }}>
+            {percentWarning(item.percentsSay)}
           </div>
         )}
 

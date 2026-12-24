@@ -162,6 +162,9 @@ export async function postVisionKeyframe(
   opts: {
     captureSessionId: string;
     mattSide: 'left' | 'right';
+    /** Percents on screen, left then right; they date the white digits that
+     *  the colours of saved frames are corrected by. */
+    percents: readonly [number | null, number | null];
     /** Read and track only: nothing is queued, saved or logged. */
     dryRun?: boolean;
   },
@@ -170,6 +173,7 @@ export async function postVisionKeyframe(
   form.append('frame', frame, 'frame.jpg');
   form.append('captureSessionId', opts.captureSessionId);
   form.append('mattSide', opts.mattSide);
+  form.append('percents', JSON.stringify(opts.percents));
   if (opts.dryRun) form.append('dryRun', '1');
   let res: Response;
   try {

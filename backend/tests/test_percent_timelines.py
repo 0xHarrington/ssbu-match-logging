@@ -1,6 +1,8 @@
 """Percent timelines posted by the capture page."""
 
 import copy
+import io
+import json
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +12,7 @@ import percent_timelines
 from percent_timelines import (
     BadTimeline,
     PercentStore,
-    compare_stocks,
+    disagreement,
     parse_timeline,
 )
 from storage import _atomic_replace
@@ -26,6 +28,8 @@ TIMELINE: dict[str, Any] = {
     "startedAt": 10.0,
     "endedAt": 60.0,
     "joinedLate": False,
+    "interrupted": False,
+    "endSeen": True,
     "stocksLost": [3, 1],
     "winner": 1,
     "stocksLeft": 2,
@@ -132,23 +136,56 @@ def test_the_oldest_files_go_first(
     ]
 
 
+def card(**reading: Any) -> dict[str, Any]:
+    """The right side won with two stocks, as in TIMELINE. Matt is on the right."""
+    sure = {"winnerSide": "right", "stocks": 2, "winnerSure": 0.99, "stocksSure": 0.97}
+    return {"mattSide": "right", "reading": {**sure, **reading}}
+
+
 @pytest.mark.parametrize(
-    ("fields", "side", "stocks", "expected"),
+    ("reading", "timeline"),
     [
-        ({}, "right", 2, "agree"),
-        ({}, "right", 1, "differ"),
-        ({}, "left", 2, "differ"),
-        ({}, None, 2, "unknown"),
-        ({}, "right", None, "unknown"),
-        ({"stocksLeft": None}, "right", 2, "unknown"),
-        ({"winner": None, "stocksLeft": None}, "left", 2, "unknown"),
+        ({}, {}),
+        ({"winnerSide": None}, {}),
+        ({"winnerSide": "left", "winnerSure": 0.6}, {}),
+        ({"stocks": 1, "stocksSure": 0.574}, {}),
+        ({"stocks": None}, {}),
+        ({"stocks": 1}, {"stocksLeft": None}),
+        ({"winnerSide": "left"}, {"winner": None, "stocksLeft": None}),
     ],
 )
-def test_stock_readings_are_compared(
-    fields: dict[str, Any], side: Any, stocks: int | None, expected: str
+def test_no_warning_unless_both_are_sure(
+    reading: dict[str, Any], timeline: dict[str, Any]
 ) -> None:
-    assert compare_stocks(changed(**fields), side, stocks) == expected
+    assert disagreement(card(**reading), changed(**timeline)) is None
 
 
-def test_a_missing_timeline_is_not_a_disagreement() -> None:
-    assert compare_stocks(None, "left", 2) == "unknown"
+def test_a_card_without_a_reading_or_timeline_gets_no_warning() -> None:
+    assert disagreement(card(), None) is None
+    assert disagreement({"mattSide": "left", "reading": None}, changed()) is None
+
+
+def test_a_contradiction_says_what_the_percents_say() -> None:
+    says = {"winner": "Matt", "stocksRemaining": 2}
+    assert disagreement(card(stocks=1), changed()) == says
+    assert disagreement(card(winnerSide="left"), changed()) == says
+    other_side = {**card(stocks=3), "mattSide": "left"}
+    assert disagreement(other_side, changed())["winner"] == "Shayne"
+
+
+def test_a_huge_number_is_refused(client: Any) -> None:
+    assert (
+        client.post("/api/percents", json=changed(startedAt=10**400)).status_code == 400
+    )
+
+
+def test_the_size_limit_holds_without_a_declared_length(client: Any) -> None:
+    body = json.dumps(TIMELINE).encode() + b" " * percent_timelines.MAX_BODY_BYTES
+    chunked = {"wsgi.input_terminated": True}
+    res = client.post(
+        "/api/percents",
+        input_stream=io.BytesIO(body),
+        content_type="application/json",
+        environ_overrides=chunked,
+    )
+    assert res.status_code == 413

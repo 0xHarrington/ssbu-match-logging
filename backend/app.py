@@ -38,13 +38,12 @@ logger = logging.getLogger(__name__)
 
 # Auto-logging V0 (plans/010): /api/vision/* keyframe -> extract -> confirm.
 # Module-level so tests can swap vision_service.extractor for a fake.
+# Percent timelines read by the capture page (plans/012) check its cards.
+percent_store = PercentStore(DATA_DIR, _atomic_replace)
 vision_service = create_vision_service(
-    data_manager, DATA_DIR, atomic_replace=_atomic_replace
+    data_manager, DATA_DIR, percent_store, atomic_replace=_atomic_replace
 )
 app.register_blueprint(vision_service.blueprint)
-
-# Percent timelines read by the capture page (plans/012).
-percent_store = PercentStore(DATA_DIR, _atomic_replace)
 app.register_blueprint(create_percent_blueprint(percent_store))
 
 app.register_blueprint(auth_bp)

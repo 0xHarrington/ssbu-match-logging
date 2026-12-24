@@ -8,9 +8,10 @@ interface PercentReadoutProps {
 
 function noteFor(status: PercentStatus): string {
   if (status.blurry) return 'Picture is out of focus, so percents are paused';
-  if (!status.found[0] || !status.found[1]) return 'Looking for the damage meters';
-  if (!status.current) return 'Waiting for a match';
-  return 'Reading percents';
+  if (status.found[0] && status.found[1]) return 'Reading percents';
+  return status.current
+    ? 'Lost sight of a damage meter. If this lasts, check the corners.'
+    : 'Looking for the damage meters';
 }
 
 const showPercent = (percent: number | null) =>

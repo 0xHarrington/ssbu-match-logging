@@ -11,6 +11,7 @@ import type { ChangeEvent, CSSProperties } from 'react';
 import { ApiError, getCharacters, getVisionPending, postVisionKeyframe } from './lib/api';
 import ConfirmCard from './capture/ConfirmCard';
 import CornerCalibrator from './capture/CornerCalibrator';
+import PercentReadout from './capture/PercentReadout';
 import StageReadout from './capture/StageReadout';
 import {
   DEFAULT_QUAD,
@@ -22,10 +23,13 @@ import {
 import { recordMatch, type SeenMatch } from './capture/matchHistory';
 import { Rectifier } from './capture/rectifier';
 import { formatClock, replayTimes, seekTo } from './capture/replay';
+import { usePercentMonitor } from './capture/usePercentMonitor';
 import { EMPTY_USAGE, type CharacterUsage } from './session/characterOrder';
 import type { VisionKeyframeResult, VisionMatchState, VisionPendingMatch } from './types';
 
 const SAMPLE_INTERVAL_SEC = 5;
+// Percents change faster than the stage, so a replay stops here in between.
+const PERCENT_REPLAY_STEP_SEC = 0.2;
 const PENDING_POLL_MS = 3000;
 // Half of the game's own 1920 px. Below this, small text is unlikely to read.
 const MIN_TV_WIDTH_PX = 960;
@@ -102,6 +106,16 @@ export default function CapturePage() {
     () => (localStorage.getItem(SIDE_KEY) as MattSide) || 'left',
   );
 
+  const live = running && source?.kind === 'camera';
+  const percents = usePercentMonitor({
+    videoRef,
+    quad,
+    live,
+    sessionId: () => sessionIdRef.current,
+    matchNumber: matches[matches.length - 1]?.number ?? null,
+  });
+  const { sampleAt: samplePercents, reset: resetPercents, percentsNow } = percents;
+
   const usable = isUsableQuad(quad);
   const quadRef = useRef(quad);
   quadRef.current = quad;
@@ -151,10 +165,12 @@ export default function CapturePage() {
         rectifierRef.current = new Rectifier();
       }
       const sessionId = sessionIdRef.current;
+      const shown = percentsNow();
       const blob = await rectifierRef.current.toJpeg(video, quadRef.current);
       const res = await postVisionKeyframe(blob, {
         captureSessionId: sessionId,
         mattSide: mattSideRef.current,
+        percents: shown,
         dryRun,
       });
       // A late answer from a run that has since been reset.
@@ -164,7 +180,7 @@ export default function CapturePage() {
       setMatches((seen) => recordMatch(seen, res.match, res.card, at));
       return res;
     },
-    [],
+    [percentsNow],
   );
 
   const releaseWakeLock = useCallback(() => {
@@ -208,6 +224,7 @@ export default function CapturePage() {
   useEffect(() => closeSource, [closeSource]);
 
   const resetReadings = () => {
+    resetPercents(); // first: an open match still belongs to the old session
     sessionIdRef.current = newSessionId();
     replayReadsRef.current = [];
     setMatches([]);
@@ -267,6 +284,11 @@ export default function CapturePage() {
         const res = await readFrame(t, true);
         replayReadsRef.current.push({ t, screenType: res.screenType, match: res.match });
         failures = 0;
+        const next = Math.min(t + SAMPLE_INTERVAL_SEC, video.duration);
+        for (let p = t; p < next && runIdRef.current === runId; p += PERCENT_REPLAY_STEP_SEC) {
+          await seekTo(video, p);
+          samplePercents(p);
+        }
       } catch (err) {
         failures += 1;
         replayReadsRef.current.push({ t, error: messageOf(err) });
@@ -279,7 +301,7 @@ export default function CapturePage() {
     // Stopping early still leaves the reads so far to download.
     if (sessionIdRef.current === sessionId) setReplayDone(true);
     if (runIdRef.current === runId) stop();
-  }, [readFrame, stop]);
+  }, [readFrame, samplePercents, stop]);
 
   const start = () => {
     resetReadings();
@@ -287,8 +309,6 @@ export default function CapturePage() {
     void acquireWakeLock();
     if (source?.kind === 'file') void runReplay();
   };
-
-  const live = running && source?.kind === 'camera';
 
   // Live sampling. One read at a time, so answers arrive in order.
   useEffect(() => {
@@ -331,6 +351,7 @@ export default function CapturePage() {
       quad,
       matches,
       reads: replayReadsRef.current,
+      percents: percents.finish(),
     };
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }),
@@ -542,6 +563,10 @@ export default function CapturePage() {
         >
           {problem}
         </div>
+      )}
+
+      {(running || replayDone) && (
+        <PercentReadout status={percents.status} problem={percents.problem} />
       )}
 
       <StageReadout

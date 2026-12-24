@@ -4,8 +4,9 @@ import { postPercentTimeline } from '../lib/api';
 import type { Quad } from './homography';
 import { WIDE_HEIGHT, WIDE_WIDTH } from './meterLock';
 import { PercentMonitor, type FrameSource, type PercentStatus } from './percentMonitor';
-import { summarise, type MatchPercents } from './percentTimeline';
+import type { MatchPercents, Sides } from './percentTimeline';
 import { Rectifier } from './rectifier';
+import { TimelineOutbox } from './timelineOutbox';
 
 /** Ten reads a second. */
 export const PERCENT_INTERVAL_SEC = 0.1;
@@ -28,6 +29,8 @@ export interface PercentMonitorHandle {
   readonly problem: string | null;
   /** Reads the picture showing now, `at` seconds into a recording. */
   readonly sampleAt: (at: number) => void;
+  /** The percents on screen at this moment. */
+  readonly percentsNow: () => Sides<number | null>;
   /** Ends the open match and returns every match read so far. */
   readonly finish: () => readonly MatchPercents[];
   readonly reset: () => void;
@@ -38,21 +41,30 @@ export function usePercentMonitor(options: Options): PercentMonitorHandle {
   const [status, setStatus] = useState<PercentStatus | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const monitorRef = useRef(new PercentMonitor());
+  const [outbox] = useState(() => new TimelineOutbox(postPercentTimeline, setProblem));
   const rectifierRef = useRef<Rectifier | null>(null);
-  const sentRef = useRef(0);
   const shownAtRef = useRef(0);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
+  const send = useCallback(
+    (finished: readonly MatchPercents[]) =>
+      outbox.offer(finished, () => ({
+        captureSessionId: optionsRef.current.sessionId(),
+        matchNumber: optionsRef.current.matchNumber,
+      })),
+    [outbox],
+  );
+
   const reset = useCallback(() => {
+    if (optionsRef.current.live) send(monitorRef.current.stop().finished);
     monitorRef.current = new PercentMonitor();
-    sentRef.current = 0;
     setStatus(null);
     setProblem(null);
-  }, []);
+  }, [send]);
 
   // The meters move when the corners do, so they must be found again.
-  useEffect(reset, [quad, reset]);
+  useEffect(() => monitorRef.current.refind(), [quad]);
 
   const read = useCallback(
     (at: number): PercentStatus | null => {
@@ -77,27 +89,8 @@ export function usePercentMonitor(options: Options): PercentMonitorHandle {
     [videoRef],
   );
 
-  const send = useCallback((finished: readonly MatchPercents[]) => {
-    const unsent = finished.slice(sentRef.current);
-    sentRef.current = finished.length;
-    for (const match of unsent) {
-      postPercentTimeline({
-        ...match,
-        ...summarise(match),
-        captureSessionId: optionsRef.current.sessionId(),
-        matchNumber: optionsRef.current.matchNumber,
-      })
-        .then(() => setProblem(null))
-        .catch((err: unknown) => {
-          const reason = err instanceof Error ? err.message : 'unknown error';
-          setProblem(`Percents for the last match were not saved: ${reason}`);
-        });
-    }
-  }, []);
-
   useEffect(() => {
     if (!live) return;
-    const monitor = monitorRef.current;
     const tick = () => {
       if (document.hidden) return;
       try {
@@ -110,16 +103,17 @@ export function usePercentMonitor(options: Options): PercentMonitorHandle {
     const timer = setInterval(tick, PERCENT_INTERVAL_SEC * 1000);
     return () => {
       clearInterval(timer);
-      if (monitorRef.current === monitor) send(monitor.stop().finished);
+      send(monitorRef.current.stop().finished);
     };
   }, [live, read, send]);
 
   const sampleAt = useCallback((at: number) => void read(at), [read]);
+  const percentsNow = useCallback(() => monitorRef.current.status.percents, []);
   const finish = useCallback(() => {
     const last = monitorRef.current.stop();
     setStatus(last);
     return last.finished;
   }, []);
 
-  return { status, problem, sampleAt, finish, reset };
+  return { status, problem, sampleAt, percentsNow, finish, reset };
 }

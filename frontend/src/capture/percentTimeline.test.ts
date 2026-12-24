@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  finish,
   NEW_WATCH,
   observe,
   summarise,
@@ -92,6 +93,91 @@ describe('observe', () => {
   it('never starts a match from one meter alone', () => {
     expect(play([[5, 0, null]]).current).toBeNull();
   });
+
+  it('forgets a meter seen well before the other one', () => {
+    const watch = play([[1, 88, null], [3, null, null], [1, 0, 0]]);
+    expect(watch.current?.joinedLate).toBe(false);
+  });
+
+  it('wants the two agreeing reads to be close together', () => {
+    const watch = play([[2, 0, 0], [0.1, 55, 0], [2, null, 0], [0.1, 55, 0]]);
+    expect(watch.current?.sides[0].points).toHaveLength(1);
+  });
+
+  it('believes a fall only when it holds', () => {
+    const percents = (seconds: number) =>
+      play([[2, 0, 0], [2, 40, 0], [seconds, 35, 0]]).current?.sides[0].points.map((p) => p[1]);
+    expect(percents(0.8)).toEqual([0, 40]);
+    expect(percents(1.5)).toEqual([0, 40, 35]);
+  });
+
+  it('counts a stock lost at 0.0', () => {
+    const match = finished([[3, 0, 0], [2, null, 0], [3, 0, 0]]);
+    expect(match.sides[0].knockouts).toEqual([{ at: expect.closeTo(2.9, 5), percent: 0 }]);
+  });
+
+  it('does not count one when the meter flickers, or both go together', () => {
+    expect(finished([[3, 0, 0], [1, null, 0], [3, 0, 0]]).sides[0].knockouts).toEqual([]);
+    expect(finished([[3, 0, 0], [2, null, null], [3, 0, 0]]).sides[0].knockouts).toEqual([]);
+  });
+
+  it('takes a stray 0.0 without a blank before it for a misread', () => {
+    const match = finished([[2, 0, 0], [2, 40, 20], [0.3, 0, 20], [2, 40, 20]]);
+    expect(match.sides[0].knockouts).toEqual([]);
+    expect(match.sides[0].points.map((p) => p[1])).toEqual([0, 40]);
+  });
+});
+
+describe('when nobody was watching', () => {
+  const during = play([[3, 0, 0], [5, 30, 40]]);
+
+  it('carries on after a gap in the samples', () => {
+    const watch = play([[3, 55, 62]], during, 8 + 6);
+    expect(watch.finished).toHaveLength(0);
+    expect(watch.current).toMatchObject({ startedAt: 0, interrupted: true });
+  });
+
+  it('gives up on the match after a long gap', () => {
+    const watch = play([[3, 55, 62]], during, 8 + 25);
+    expect(watch.finished).toHaveLength(1);
+    expect(watch.finished[0].endSeen).toBe(false);
+    expect(watch.current?.joinedLate).toBe(true);
+  });
+
+  it('does not claim to have seen an end that fell in a gap', () => {
+    const [match] = play([[8, null, null]], during, 8 + 3).finished;
+    expect(match.endSeen).toBe(false);
+    expect(summarise(match)).toEqual({ stocksLost: null, winner: null, stocksLeft: null });
+  });
+
+  it('picks the match up again after the TV was blocked', () => {
+    const blocked = play([[7, null, null]], during, 8);
+    expect(blocked.finished).toHaveLength(1);
+    const watch = play([[3, 0, 45]], blocked, 15);
+    expect(watch.finished).toHaveLength(0);
+    expect(watch.current).toMatchObject({ startedAt: 0, interrupted: true });
+    expect(watch.current?.sides[0].knockouts).toHaveLength(1);
+    expect(watch.current?.sides[1].points.map((p) => p[1])).toEqual([0, 40, 45]);
+  });
+
+  it('knows a stock went by when a percent comes back lower', () => {
+    const watch = play([[2, null, 40], [3, 12, 40]], during, 8);
+    expect(watch.current?.interrupted).toBe(true);
+  });
+
+  it('rules out a lost stock while digits show, even unreadable ones', () => {
+    let watch = during;
+    for (let i = 0; i < 80; i++) watch = observe(watch, 8 + i * STEP, [null, null], [true, true]);
+    watch = play([[3, 55, 62]], watch, 16);
+    expect(watch.finished).toHaveLength(0);
+    expect(watch.current?.interrupted).toBe(false);
+  });
+
+  it('does not trust an end that came long after the last percent', () => {
+    let watch = during;
+    for (let i = 0; i < 80; i++) watch = observe(watch, 8 + i * STEP, [null, null], [true, true]);
+    expect(play([[8, null, null]], watch, 16).finished[0].endSeen).toBe(false);
+  });
 });
 
 describe('summarise', () => {
@@ -109,6 +195,20 @@ describe('summarise', () => {
   it('counts a stock the winner loses in the last exchange', () => {
     const match = finished([[2, 0, 0], ...stock(90), ...stock(110), [2, 70, 10]]);
     expect(summarise(match)).toEqual({ stocksLost: [3, 1], winner: 1, stocksLeft: 2 });
+  });
+
+  it('claims nothing for a match stopped partway', () => {
+    const watch = play([[2, 0, 0], ...stock(90), ...stock(110), [3, 40, 10]]);
+    expect(summarise(finish(watch).finished[0])).toEqual({
+      stocksLost: null,
+      winner: null,
+      stocksLeft: null,
+    });
+  });
+
+  it('names no winner while the loser still had stocks', () => {
+    const match = finished([[2, 0, 0], ...stock(90), [2, 70, 10], [4, null, 10]]);
+    expect(summarise(match)).toEqual({ stocksLost: [2, 0], winner: null, stocksLeft: null });
   });
 
   it('leaves the winner open when both sides look equally out', () => {

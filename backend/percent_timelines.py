@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
 import re
-from collections.abc import Callable
-from typing import Any, Literal
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from flask import Blueprint, jsonify, request
+from werkzeug.exceptions import RequestEntityTooLarge
+
+from match_tracker import SURE
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +27,8 @@ MAX_KNOCKOUTS = 10
 MAX_PERCENT = 999.9
 STOCKS = 3
 MAX_FILES = 5000
+# See MatchPercents in frontend/src/capture/percentTimeline.ts.
+FLAGS = ("joinedLate", "interrupted", "endSeen")
 SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 Replace = Callable[[str, Callable[[str], None]], None]
@@ -36,7 +40,7 @@ class BadTimeline(ValueError):
 
 def _number(value: Any, name: str, low: float, high: float) -> float:
     ok = isinstance(value, (int, float)) and not isinstance(value, bool)
-    if not ok or not math.isfinite(value) or not low <= value <= high:
+    if not ok or not low <= value <= high:  # also refuses NaN and infinity
         raise BadTimeline(f"Bad {name}")
     return float(value)
 
@@ -109,8 +113,10 @@ def parse_timeline(raw: Any) -> dict[str, Any]:
     sides = [_side(side) for side in _list(raw.get("sides"), "sides", 2)]
     if len(sides) != 2:
         raise BadTimeline("Bad sides")
-    if not isinstance(raw.get("joinedLate"), bool):
-        raise BadTimeline("Bad joinedLate")
+    flags = {name: raw.get(name) for name in FLAGS}
+    for name, value in flags.items():
+        if not isinstance(value, bool):
+            raise BadTimeline(f"Bad {name}")
     started = _time(raw.get("startedAt"), "startedAt")
     ended = _time(raw.get("endedAt"), "endedAt")
     if ended < started:
@@ -120,7 +126,7 @@ def parse_timeline(raw: Any) -> dict[str, Any]:
         "matchNumber": _whole(raw.get("matchNumber"), "matchNumber", 10_000),
         "startedAt": started,
         "endedAt": ended,
-        "joinedLate": raw["joinedLate"],
+        **flags,
         "stocksLost": _stocks_lost(raw.get("stocksLost")),
         "winner": _whole(raw.get("winner"), "winner", 1),
         "stocksLeft": _whole(raw.get("stocksLeft"), "stocksLeft", STOCKS),
@@ -177,23 +183,27 @@ class PercentStore:
             os.remove(os.path.join(self.folder, name))
 
 
-def compare_stocks(
-    timeline: dict[str, Any] | None,
-    winner_side: Literal["left", "right"] | None,
-    stocks_left: int | None,
-) -> Literal["agree", "differ", "unknown"]:
-    """Check another reading of the final score against the percent timeline.
+def disagreement(
+    card: Mapping[str, Any], timeline: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """What the percents say, when that contradicts the card's own reading.
 
-    "unknown" when either reading is missing or unsure, so that only a real
-    contradiction gets flagged.
+    None when they agree or when either is unsure: only a real contradiction is
+    worth a warning, and percents never fill in a field the card left blank.
     """
-    if timeline is None or timeline["winner"] is None or winner_side is None:
-        return "unknown"
-    if timeline["winner"] != ("left", "right").index(winner_side):
-        return "differ"
-    if timeline["stocksLeft"] is None or stocks_left is None:
-        return "unknown"
-    return "agree" if timeline["stocksLeft"] == stocks_left else "differ"
+    reading = card.get("reading")
+    if timeline is None or timeline.get("winner") is None or not reading:
+        return None
+    if reading["winnerSide"] is None or reading["winnerSure"] < SURE:
+        return None
+    side, stocks = ("left", "right")[timeline["winner"]], timeline.get("stocksLeft")
+    stocks_known = stocks is not None and reading["stocks"] is not None
+    if side == reading["winnerSide"] and (
+        not stocks_known or reading["stocksSure"] < SURE or stocks == reading["stocks"]
+    ):
+        return None
+    matt_won = side == card.get("mattSide")
+    return {"winner": "Matt" if matt_won else "Shayne", "stocksRemaining": stocks}
 
 
 def create_percent_blueprint(store: PercentStore) -> Blueprint:
@@ -201,10 +211,12 @@ def create_percent_blueprint(store: PercentStore) -> Blueprint:
 
     @bp.route("", methods=["POST"])
     def save_timeline() -> Any:
-        if (request.content_length or 0) > MAX_BODY_BYTES:
-            return jsonify({"success": False, "message": "Timeline too large"}), 413
+        # Also holds for bodies sent without a length.
+        request.max_content_length = MAX_BODY_BYTES
         try:
             timeline = parse_timeline(request.get_json(silent=True))
+        except RequestEntityTooLarge:
+            return jsonify({"success": False, "message": "Timeline too large"}), 413
         except BadTimeline as problem:
             return jsonify({"success": False, "message": str(problem)}), 400
         return jsonify({"success": True, "name": store.save(timeline)})

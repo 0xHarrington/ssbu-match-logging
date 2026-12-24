@@ -5,8 +5,10 @@ near-black outline. Whatever colours the camera turned those two into show how
 it changed the picture, so each colour channel is stretched until they are
 white and black again. That removes haze, exposure and tint. See plans/012.
 
-The match timer is white too, but its strokes are so thin that the scenery
-behind them colours them.
+The digits turn yellow, orange and red as percent rises, and pale scenery can
+pass for a white digit, so the percents the capture page has read decide which
+meters to learn from. The match timer is always white, but its strokes are so
+thin that the scenery behind them colours them.
 
 Only the saved copy changes. The stage matcher needs the frame as it was sent.
 """
@@ -14,12 +16,14 @@ Only the saved copy changes. The stage matcher needs the frame as it was sent.
 from __future__ import annotations
 
 import io
+import json
 import logging
 import os
 import threading
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -35,15 +39,24 @@ OUTLINE_SHARE = 0.05
 # Linear light. A box without both is scenery, not a digit.
 MIN_STROKE = 0.35
 MAX_OUTLINE = 0.15
-# Digits turn yellow, then red, as percent rises: blue falls first. A white
+# Digits are drawn white below this percent; from about 20 on they turn yellow.
+WHITE_BELOW = 20
+# A last check, since a hit can land between the read and the frame. A white
 # digit under the warmest camera tint seen so far keeps 0.78 of its red.
 MIN_BLUE = 0.65
 MIN_GREEN = 0.75
+# A tint this small is within the error of measuring it.
+SMALL_TINT = 0.08
 # The camera's own balance wanders a little, so a few recent reads are pooled.
 POOLED = 3
 JPEG_QUALITY = 88
 MAX_SESSIONS = 20
 MAX_SAVED = 2000
+
+
+# The percent each meter shows, left then right; None when it was not read.
+Percents = tuple[float | None, float | None]
+NO_PERCENTS: Percents = (None, None)
 
 
 @dataclass(frozen=True)
@@ -101,19 +114,45 @@ def _pool(anchors: Sequence[Anchors]) -> Anchors:
     )
 
 
-def find_anchors(pixels: np.ndarray) -> Anchors | None:
+def parse_percents(raw: str | None) -> Percents:
+    """Percents sent along with a frame, as a JSON pair. ValueError if malformed."""
+    if not raw:
+        return NO_PERCENTS
+    try:
+        pair = json.loads(raw)
+    except RecursionError as err:
+        raise ValueError("Bad percents") from err
+
+    def is_percent(value: Any) -> bool:
+        number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        return value is None or (number and 0 <= value < 1000)
+
+    if not isinstance(pair, list) or len(pair) != 2 or not all(map(is_percent, pair)):
+        raise ValueError("Bad percents")
+    return pair[0], pair[1]
+
+
+def find_anchors(pixels: np.ndarray, percents: Percents) -> Anchors | None:
     """Black and white from a gameplay frame, or None without a white digit."""
     if pixels.shape[:2] != FRAME_SIZE[::-1]:
         return None
-    found = [a for a in (_white_digit(pixels, box) for box in DIGITS) if a]
+    white = [
+        _white_digit(pixels, box)
+        for box, percent in zip(DIGITS, percents, strict=True)
+        if percent is not None and percent < WHITE_BELOW
+    ]
+    found = [anchors for anchors in white if anchors]
     return _pool(found) if found else None
 
 
 def correct(pixels: np.ndarray, anchors: Anchors) -> np.ndarray:
     levels = np.arange(256)
     corrected = np.empty_like(pixels)
+    whites = anchors.white
+    if min(whites) >= (1 - SMALL_TINT) * max(whites):
+        whites = (max(whites),) * 3
     for channel in range(3):
-        black, white = anchors.black[channel], anchors.white[channel]
+        black, white = anchors.black[channel], whites[channel]
         table = _to_pixels((_LIGHT[levels] - black) / (white - black))
         corrected[..., channel] = table[pixels[..., channel]]
     return corrected
@@ -133,13 +172,13 @@ class FrameColours:
         with self._lock:
             return {name: _pool(recent) for name, recent in self._sessions.items()}
 
-    def see(self, capture_session_id: str, screen_type: str, jpeg: bytes) -> None:
-        """Learn from a gameplay frame. Later frames without a white digit,
-        such as the results screen, are corrected with what was learnt."""
-        if screen_type != "gameplay":
+    def see(self, capture_session_id: str, percents: Percents, jpeg: bytes) -> None:
+        """Learn from a frame with a white digit in it. Frames without one, such
+        as the results screen, are corrected with what was learnt before."""
+        if all(percent is None or percent >= WHITE_BELOW for percent in percents):
             return
         try:
-            anchors = find_anchors(_decode(jpeg))
+            anchors = find_anchors(_decode(jpeg), percents)
         except OSError:  # Pillow could not decode the picture
             logger.warning("colour: unreadable frame", exc_info=True)
             return

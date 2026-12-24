@@ -145,6 +145,8 @@ export interface VisionPendingMatch extends VisionCard {
   id: string;
   frameUrl: string | null;
   createdAt: number;
+  /** What the damage percents say, when that contradicts this card. */
+  percentsSay: { winner: Player; stocksRemaining: number | null } | null;
 }
 
 /** The current match as the server sees it, or the last one between matches. */

@@ -46,6 +46,21 @@ describe('readMeter', () => {
     expect(readMeter(crop(image)).percent).toBeNull();
   });
 
+  it.each([
+    [0, 1],
+    [2, 3],
+    [4, 5],
+  ])('gives no number while one percent fades into the next (%i, %i)', (a, b) => {
+    const [from, to] = [crop(readable[a].image), crop(readable[b].image)];
+    const reads = Array.from({ length: 101 }, (_, i) => {
+      const data = from.data.map((v, p) => v + ((to.data[p] - v) * i) / 100);
+      return readMeter({ ...from, data }).percent;
+    });
+    const known = [readable[a].percent, readable[b].percent, null];
+    expect(reads.filter((percent) => !known.includes(percent))).toEqual([]);
+    expect(reads.filter((percent) => percent === null).length).toBeGreaterThan(5);
+  });
+
   it('does not depend on brightness or contrast', () => {
     const { image, percent } = readable[0];
     const dull = { ...image, data: image.data.map((v) => 60 + v * 0.4) };

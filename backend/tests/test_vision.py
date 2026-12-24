@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+import frame_colour
 import vision
 from match_tracker import LAST_CALL_MISSES, MIN_REAL_READS, MatchTracker
 from stage_matcher import Platform
@@ -365,6 +366,71 @@ def test_a_watched_match_becomes_a_filled_in_card(vision_env, appmod: ModuleType
     assert events[-2]["card"]["reading"]["winnerSide"] == "right"
     assert events[-1]["final"]["stage"] == "Hollow Bastion"
     assert events[-1]["matchId"] == str(row["match_id"])
+
+
+def test_the_card_warns_when_the_percents_contradict_it(vision_env):
+    service, client = vision_env
+    reading = {"winnerSide": "right", "stocks": 2, "winnerSure": 1, "stocksSure": 1}
+    queue_card(
+        service,
+        captureSessionId="percents-1",
+        matchNumber=3,
+        mattSide="right",
+        reading=reading,
+    )
+
+    def says() -> Any:
+        return client.get("/api/vision/pending").get_json()["pending"][0]["percentsSay"]
+
+    assert says() is None, "no timeline has arrived yet"
+    side = {"points": [[1, 0]], "knockouts": [], "lastSeenAt": 90}
+    timeline = {
+        "captureSessionId": "percents-1",
+        "matchNumber": 3,
+        "startedAt": 1,
+        "endedAt": 90,
+        "joinedLate": False,
+        "interrupted": False,
+        "endSeen": True,
+        "stocksLost": [3, 2],
+        "winner": 1,
+        "stocksLeft": 1,
+        "sides": [side, side],
+    }
+    assert client.post("/api/percents", json=timeline).status_code == 200
+    assert says() == {"winner": "Matt", "stocksRemaining": 1}
+    agreeing = {**timeline, "stocksLost": [3, 1], "stocksLeft": 2}
+    assert client.post("/api/percents", json=agreeing).status_code == 200
+    assert says() is None
+
+
+def test_saved_frames_are_served_with_corrected_colours(vision_env):
+    service, client = vision_env
+    pixels = np.full((720, 1280, 3), 110, np.uint8)
+    for left, top, right, bottom in frame_colour.DIGITS:
+        pixels[top:bottom, left:right] = 0
+        pixels[top + 8 : bottom - 8, left + 8 : right - 8] = (230, 220, 200)
+    out = io.BytesIO()
+    Image.fromarray(pixels).save(out, "JPEG", quality=95, subsampling=0)
+    service.extractor = FakeExtractor([named_play()])
+    before = saved_frames(service)
+    res = post_keyframe(client, out.getvalue(), percents="[0, 4.2]")
+    assert res.status_code == 200
+    (name,) = saved_frames(service) - before
+    shown = client.get(f"/api/vision/frames/{name}")
+    with Image.open(io.BytesIO(shown.data)) as image:
+        digit = np.asarray(image.convert("RGB"))[636, 422]
+    assert digit.min() >= 250, "the digit is white again"
+    original = Path(service.store.frames_dir, name).read_bytes()
+    assert original == out.getvalue(), "the frame itself is kept as filmed"
+
+
+def test_malformed_percents_are_refused_before_any_paid_read(vision_env):
+    service, client = vision_env
+    service.extractor = FakeExtractor([named_play()])
+    spent = service.budget.spent_today
+    assert post_keyframe(client, percents="[1]").status_code == 400
+    assert service.budget.spent_today == spent
 
 
 def test_confirm_with_edits_and_validation(vision_env):
