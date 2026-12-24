@@ -19,6 +19,7 @@ import type {
   VisionKeyframeResult,
   VisionPendingMatch,
 } from '../types';
+import type { MatchPercents, StockSummary } from '../capture/percentTimeline';
 
 /** Thrown for any non-2xx response or network failure. */
 export class ApiError extends Error {
@@ -191,6 +192,19 @@ export async function postVisionKeyframe(
   }
   return (await res.json()) as VisionKeyframeResult;
 }
+
+export interface PercentTimelinePayload extends MatchPercents, StockSummary {
+  captureSessionId: string;
+  /** The server's number for this match, or null before it has seen one. */
+  matchNumber: number | null;
+}
+
+/** Stores one match's percent timeline (plans/012). Safe to send again. */
+export const postPercentTimeline = (timeline: PercentTimelinePayload) =>
+  request<{ success: boolean }>('/api/percents', {
+    method: 'POST',
+    body: JSON.stringify(timeline),
+  });
 
 export const getVisionPending = () =>
   request<{ success: boolean; pending: VisionPendingMatch[] }>(

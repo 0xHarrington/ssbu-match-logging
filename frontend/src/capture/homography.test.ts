@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  boxInQuad,
   DEFAULT_QUAD,
   isUsableQuad,
   parseQuad,
   project,
+  type Quad,
   quadWidthPx,
   squareToQuad,
-  type Quad,
 } from './homography';
 
 // The TV as it appeared in V0's one saved frame (720x1280, phone in portrait).
@@ -80,4 +81,25 @@ describe('parseQuad', () => {
       expect(parseQuad(raw)).toBeNull();
     },
   );
+});
+
+describe('boxInQuad', () => {
+  const quad: Quad = [
+    { x: 0.17, y: 0.02 },
+    { x: 0.83, y: 0.03 },
+    { x: 0.85, y: 0.66 },
+    { x: 0.18, y: 0.72 },
+  ];
+
+  it('is the whole quad for the whole picture', () => {
+    const whole = boxInQuad(quad, { x: 0, y: 0, w: 1, h: 1 });
+    whole.forEach((v, i) => expect(v).toBeCloseTo(squareToQuad(quad)[i], 12));
+  });
+
+  it('maps box points to where the full picture has them', () => {
+    const inBox = project(boxInQuad(quad, { x: 0.25, y: 0.8, w: 0.1, h: 0.12 }), { x: 0.5, y: 0.25 });
+    const inPicture = project(squareToQuad(quad), { x: 0.3, y: 0.83 });
+    expect(inBox.x).toBeCloseTo(inPicture.x, 12);
+    expect(inBox.y).toBeCloseTo(inPicture.y, 12);
+  });
 });
