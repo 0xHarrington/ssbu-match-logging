@@ -88,9 +88,14 @@ flowchart LR
 - **Auto capture**: prop a phone or iPad sideways facing the TV on `/capture`,
   drag four rings onto the TV's corners, and it reads the game every 5 seconds.
   Each frame is straightened on the device. On the server Claude Haiku vision
-  reads the screen, names and fighters, and a local colour matcher names the
-  stage. Each finished match pops a confirm card; nothing is logged until you
-  approve it. Games thrown within about 30 seconds are skipped. Pending cards survive a server restart or deploy
+  reads the screen, the names and who came first, and names the fighters from
+  their portraits; local code names the stage from its colours and counts the
+  stock icons. The on-screen names decide which side is Matt. 10 to 20 seconds
+  after a match ends a confirm card appears with both fighters, the winner, the
+  stocks left and the stage; whatever the reads did not settle is left blank,
+  and nothing is logged until you approve it. Games thrown within about 30
+  seconds, or quit with stocks to spare on both sides, are skipped. Pending
+  cards survive a server restart or deploy
   (`DATA_DIR/vision_pending.json`), and a double tap on Confirm logs the match
   once. "Replay a video" runs a recording through the same code without logging
   anything and exports the reads as JSON. Requires the `ANTHROPIC_API_KEY`
@@ -194,7 +199,9 @@ backend/
   vision_prompt.py      # auto-capture: prompts and output schemas
   stage_matcher.py      # auto-capture: stage from scenery colours + platform heights
   stage_refs.npz        # labelled 16x9 thumbnails the matcher compares against
-  match_tracker.py      # auto-capture: match start/end, stage voting, thrown games
+  stock_reader.py       # auto-capture: counts stock icons, works out how a match ended
+  match_tracker.py      # auto-capture: match start/end, votes, when a match is settled
+  match_card.py         # auto-capture: who is on which side, and the confirm card
   tools/                # build stage_refs.npz; score a recorded session
   characters.json       # character roster / metadata
   game_results.csv      # match store (dev; on the Fly volume in prod)

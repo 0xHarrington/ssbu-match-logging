@@ -248,7 +248,9 @@ aesthetic lands, sweep the rest and drop both chart deps.
 > **Superseded in part, 2026-12-23** by `plans/011-live-continuous-monitor.md`.
 > V0's scene-change trigger is gone: `/capture` now samples continuously. The
 > "~$1/match" figure below was Haiku 4.5 pricing; Haiku 5.5 costs a tenth as much
-> per token, so continuous reading no longer has to wait for local CV.
+> per token, so continuous reading no longer has to wait for local CV. Cards are
+> now built when a match ends, from what was seen during play, not from the
+> results screen.
 
 Goal: a phone propped against the TV auto-detects matches; humans only confirm.
 Full implementation plan: **`plans/010-auto-logging-v0-vlm-capture.md`**
