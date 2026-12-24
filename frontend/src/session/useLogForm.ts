@@ -1,9 +1,8 @@
 // useLogForm — shared state + submit for the match log form.
 //
-// Used by both the desktop log rail and the mobile Log tab so defaults and
-// submission behave identically. Characters default to the on-deck (last-game)
-// matchup for couch-fast logging; winner/stocks stay empty until the game is
-// over.
+// Held by SessionPage and rendered by LogCard at every window size.
+// Characters default to the on-deck (last-game) matchup for couch-fast
+// logging; winner/stocks stay empty until the game is over.
 import { useCallback, useEffect, useState } from 'react';
 import { logGame } from '../lib/api';
 import type { Player } from '../types';

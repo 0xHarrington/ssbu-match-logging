@@ -1,0 +1,105 @@
+// SessionDetails — everything beside or below the log card. Wide windows get
+// the full dashboard; narrower ones get the same session behind four tabs.
+import { useState } from 'react';
+import TitleStrip from './components/TitleStrip';
+import Scoreboard from './components/Scoreboard';
+import MatchupHistoryCard from './components/MatchupHistoryCard';
+import SessionTiles from './components/SessionTiles';
+import SessionMatchesCard from './components/SessionMatchesCard';
+import StagesThisSession from './components/StagesThisSession';
+import MomentumHero from './narrow/MomentumHero';
+import TapeHero from './narrow/TapeHero';
+import StatsTab from './narrow/StatsTab';
+import HistoryTab from './narrow/HistoryTab';
+import { formatDuration } from './format';
+import type { LiveSession } from '../hooks/useLiveSession';
+import type { Match } from '../types';
+
+type Tab = 'session' | 'tape' | 'stats' | 'history';
+
+const TABS: Array<{ key: Tab; label: string }> = [
+  { key: 'session', label: 'Session' },
+  { key: 'tape', label: 'Tape' },
+  { key: 'stats', label: 'All-time' },
+  { key: 'history', label: 'History' },
+];
+
+interface SessionDetailsProps {
+  live: LiveSession | null;
+  wide: boolean;
+  onSeeAll: () => void;
+  onEditMatch: (m: Match) => void;
+  onAutoDetect: () => void;
+}
+
+function NoSession() {
+  return (
+    <div style={{ padding: '32px 10px', textAlign: 'center' }}>
+      <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--fg-light)', fontFamily: 'var(--font-display)' }}>
+        No active session
+      </div>
+      <div style={{ color: 'var(--gray)', marginTop: 8 }}>Log your first match to start one.</div>
+    </div>
+  );
+}
+
+function Dashboard({ live, onSeeAll, onEditMatch, onAutoDetect }: Omit<SessionDetailsProps, 'live' | 'wide'> & { live: LiveSession }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <TitleStrip live={live} onAutoDetect={onAutoDetect} />
+      <Scoreboard
+        shayneChar={live.onDeck.shayneChar}
+        mattChar={live.onDeck.mattChar}
+        shayneWins={live.shayneWins}
+        mattWins={live.mattWins}
+        gameNumber={live.totalGames + 1}
+        runPips={live.runPips}
+        shayneRoster={live.roster.shayne}
+        mattRoster={live.roster.matt}
+      />
+      <MatchupHistoryCard onDeck={live.onDeck} />
+      <SessionTiles live={live} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.15fr) minmax(0,1fr)', gap: 20 }}>
+        <SessionMatchesCard matches={live.matches} total={live.totalGames} onSeeAll={onSeeAll} onEdit={onEditMatch} />
+        <StagesThisSession stages={live.stages} />
+      </div>
+    </div>
+  );
+}
+
+export default function SessionDetails({ live, wide, onSeeAll, onEditMatch, onAutoDetect }: SessionDetailsProps) {
+  const [tab, setTab] = useState<Tab>('session');
+
+  if (wide) {
+    return live ? (
+      <Dashboard live={live} onSeeAll={onSeeAll} onEditMatch={onEditMatch} onAutoDetect={onAutoDetect} />
+    ) : (
+      <NoSession />
+    );
+  }
+
+  return (
+    <>
+      <div className="session-tabs">
+        {TABS.map((t) => (
+          <button type="button" key={t.key} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {(tab === 'session' || tab === 'tape') && !live && <NoSession />}
+      {tab === 'session' && live && (
+        <>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', marginBottom: 10 }}>
+            {live.displayName} · {live.totalGames} game{live.totalGames === 1 ? '' : 's'} · {formatDuration(live.durationMinutes)}
+            {live.isActive ? '' : ' · ended'}
+          </div>
+          <MomentumHero live={live} onSeeAll={onSeeAll} onEditMatch={onEditMatch} />
+        </>
+      )}
+      {tab === 'tape' && live && <TapeHero live={live} />}
+      {tab === 'stats' && <StatsTab />}
+      {tab === 'history' && <HistoryTab />}
+    </>
+  );
+}

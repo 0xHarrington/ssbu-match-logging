@@ -1,0 +1,112 @@
+/* Session page layout + log card. The page has one structure at every size;
+   data-layout (from useLayoutMode) only moves the log card above or beside the
+   details. Height matters as much as width: in a short window, or with an
+   iPad's keyboard up, the log card must stay complete in the top ~350px. */
+
+.session-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.session-page[data-layout='medium'] { grid-template-columns: 360px minmax(0, 1fr); }
+.session-page[data-layout='wide'] { grid-template-columns: 360px minmax(0, 1fr); }
+
+.session-details { min-width: 0; padding: 14px 14px 24px; }
+.session-page[data-layout='wide'] .session-details { padding: 26px 28px; }
+
+/* --- Log card --- */
+.log-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 14px 12px;
+  background: var(--deep1);
+  border-bottom: 1px solid var(--line-2);
+  font-family: var(--font-display);
+}
+.session-page:not([data-layout='compact']) .log-card {
+  position: sticky;
+  top: 0;
+  min-height: 100dvh;
+  padding: 16px;
+  border-bottom: none;
+  border-right: 1px solid var(--line-2);
+}
+
+.log-card button { cursor: pointer; font-family: inherit; color: inherit; touch-action: manipulation; }
+.log-card button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+.log-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.log-card__heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-right: auto; white-space: nowrap; }
+.log-card__heading h2 { font-size: 17px; font-weight: 700; margin: 0; color: var(--fg-light); }
+.log-card__heading span { font: 11px var(--font-mono); color: var(--gray); }
+.log-card__auto {
+  background: transparent; border: 1px solid var(--line); border-radius: 9px;
+  height: 32px; padding: 0 10px; font-size: 12px; color: var(--blue) !important; white-space: nowrap;
+}
+.log-card__undo { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.log-card__undo button {
+  height: 32px; padding: 0 12px; border-radius: 9px; font-size: 13px; font-weight: 700;
+  background: var(--card); border: 1px solid var(--border-light);
+}
+
+.log-card__players { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.log-player {
+  display: flex; min-width: 0; height: 62px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+}
+.log-player button { background: transparent; border: none; }
+.log-player__fighter { flex: 0 0 auto; padding: 0 5px 0 7px; display: flex; align-items: center; }
+.log-player__win { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 0 9px 0 3px; text-align: left; }
+.log-player__name { flex: 1; min-width: 0; line-height: 1.3; }
+.log-player__name strong { display: block; font-size: 14px; font-weight: 600; }
+.log-player__name small {
+  display: block; font: 10px var(--font-mono); color: var(--gray);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.log-player__score { font: 700 24px var(--font-mono); }
+
+.log-card__stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.log-stage {
+  position: relative; overflow: hidden; height: 40px; padding: 0;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+}
+.log-stage__art { position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0.28; }
+.log-stage__name { position: relative; font-size: 11px; font-weight: 600; }
+.log-stage__name--full { display: none; }
+.log-stage[aria-pressed='true'] { border-color: var(--home); box-shadow: 0 0 0 1px var(--home); }
+.log-stage[aria-pressed='true'] .log-stage__name { color: var(--home); }
+
+.log-card__error { color: var(--red); font-size: 12px; }
+
+.log-card__finish { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.6fr); gap: 6px; }
+.log-card__finish button { height: 48px; border-radius: 12px; }
+.log-stock { background: var(--card); border: 1px solid var(--line); font-size: 17px; font-weight: 700; padding: 0; }
+.log-stock small { font-size: 11px; font-weight: 500; }
+.log-card .log-stock[aria-pressed='true'] { background: var(--blue); border-color: var(--blue); color: #1b1817; }
+.log-card .log-submit { border: none; font-size: 15px; font-weight: 700; background: var(--home); color: #1b1817; padding: 0; }
+.log-card .log-submit:disabled { background: #2a2624; color: var(--gray); cursor: not-allowed; }
+
+/* Only a wide, tall window gets real stage art: narrower ones are likely
+   sharing the screen, where a keyboard would cover a taller card. */
+@media (min-height: 800px) {
+  .session-page[data-layout='wide'] .log-card { gap: 14px; padding-top: 24px; }
+  .session-page[data-layout='wide'] .log-card__stages { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .session-page[data-layout='wide'] .log-stage { height: 68px; display: flex; align-items: flex-end; padding: 6px 9px; }
+  .session-page[data-layout='wide'] .log-stage__art { opacity: 1; bottom: 28px; }
+  .session-page[data-layout='wide'] .log-stage__name--short { display: none; }
+  .session-page[data-layout='wide'] .log-stage__name--full { display: inline; }
+}
+
+@media (max-width: 350px) {
+  .log-player__score { font-size: 18px; }
+  .log-player__name strong { font-size: 13px; }
+}
+
+/* --- Details tabs (compact + medium) --- */
+.session-tabs { display: flex; gap: 4px; margin-bottom: 14px; padding: 4px; background: var(--deep1); border: 1px solid var(--line-2); border-radius: 12px; }
+.session-tabs button {
+  flex: 1; height: 36px; border: none; border-radius: 9px; cursor: pointer;
+  background: transparent; color: var(--gray); font: 600 12px var(--font-display);
+}
+.session-tabs button[aria-pressed='true'] { background: var(--card); color: var(--home); }

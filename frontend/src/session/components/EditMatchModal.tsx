@@ -108,7 +108,7 @@ export default function EditMatchModal({ match, characters, charUsage, onClose, 
 
         <MonoLabel>STAGE</MonoLabel>
         <div style={{ marginBottom: 20 }}>
-          <StageGrid stages={ACTIVE_STAGES} value={stage} onChange={setStage} variant="chip" />
+          <StageGrid stages={ACTIVE_STAGES} value={stage} onChange={setStage} />
         </div>
 
         <MonoLabel>WINNER'S STOCKS LEFT</MonoLabel>

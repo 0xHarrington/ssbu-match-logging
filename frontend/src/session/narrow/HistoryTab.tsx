@@ -1,4 +1,4 @@
-// HistoryTab — the mobile sessions list. Each row is tappable through to the
+// HistoryTab — the narrow-window sessions list. Each row is tappable through to the
 // existing session detail page.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -31,7 +31,7 @@ export default function HistoryTab() {
   const ordered = [...sessions].sort((a, b) => b.start_time.localeCompare(a.start_time));
 
   return (
-    <div style={{ padding: '8px 18px 24px' }}>
+    <div>
       <div style={{ fontSize: 19, fontWeight: 700, color: 'var(--fg-light)', marginBottom: 4, fontFamily: 'var(--font-display)' }}>Sessions</div>
       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', marginBottom: 16 }}>
         {sessions.length} sets · tap for the detail

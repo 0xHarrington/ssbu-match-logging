@@ -15,6 +15,8 @@ interface CharacterPickerProps {
   usage?: UsageCounts;
   onSelect: (character: string) => void;
   onClose: () => void;
+  /** Span the positioned parent instead of hanging a fixed-width popover. */
+  fill?: boolean;
 }
 
 export default function CharacterPicker({
@@ -24,6 +26,7 @@ export default function CharacterPicker({
   usage,
   onSelect,
   onClose,
+  fill = false,
 }: CharacterPickerProps) {
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -37,7 +40,10 @@ export default function CharacterPicker({
   onCloseRef.current = onClose;
 
   // Mount-only: focus the search input once, not on every parent re-render.
+  // Touch devices skip it: focusing would pop the on-screen keyboard over the
+  // list, and mains already sort to the top.
   useEffect(() => {
+    if (window.matchMedia('(pointer: coarse)').matches) return;
     inputRef.current?.focus();
   }, []);
 
@@ -74,8 +80,8 @@ export default function CharacterPicker({
         top: 'calc(100% + 6px)',
         left: 0,
         zIndex: 50,
-        width: 260,
-        maxWidth: '90vw',
+        width: fill ? '100%' : 260,
+        maxWidth: fill ? 360 : '90vw',
         background: 'var(--panel)',
         border: '1px solid var(--line)',
         borderRadius: 14,

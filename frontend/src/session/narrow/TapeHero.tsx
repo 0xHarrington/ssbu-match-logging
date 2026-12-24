@@ -1,4 +1,4 @@
-// TapeHero — hero direction C: a dense Matt-vs-Shayne stat table plus the
+// TapeHero — the narrow-window tale of the tape: a dense Matt-vs-Shayne stat table plus the
 // session's most-played matchup. Session rows derive from live data; the two
 // all-time rows come from /api/stats.
 import { useEffect, useState } from 'react';

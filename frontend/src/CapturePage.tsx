@@ -638,7 +638,7 @@ function ConfirmCard({ item, characters, charUsage, onDone }: ConfirmCardProps) 
           STAGE
         </div>
         <div style={{ marginBottom: 16 }}>
-          <StageGrid stages={stages} value={stage} onChange={setStage} variant="chip" />
+          <StageGrid stages={stages} value={stage} onChange={setStage} />
         </div>
 
         {error && (

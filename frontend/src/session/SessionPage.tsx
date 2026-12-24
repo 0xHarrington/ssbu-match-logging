@@ -1,30 +1,28 @@
 // SessionPage — top-level orchestrator for the Session experience.
 //
 // Owns the live-session fetch, the shared log form, modal + undo state, and the
-// character roster. Renders SessionDesktop or SessionMobile depending on
-// useIsMobile. Modals and the undo toast are rendered here so they overlay the
-// whole page.
+// character roster. Every window size renders the same LogCard + SessionDetails
+// pair, so resizing never drops a half-entered match.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorState, LoadingState } from '../components/Feedback';
 import { useLiveSession } from '../hooks/useLiveSession';
-import { useIsMobile } from '../hooks/useMediaQuery';
+import { useLayoutMode } from '../hooks/useMediaQuery';
 import { getCharacters, undoLastGame } from '../lib/api';
 import { useLogForm, type OnDeckSeed } from './useLogForm';
 import { EMPTY_USAGE, type CharacterUsage } from './characterOrder';
-import SessionDesktop, { type SessionDesktopHandle } from './SessionDesktop';
-import SessionMobile, { type SessionMobileHandle } from './mobile/SessionMobile';
-import LogRail from './components/LogRail';
+import LogCard from './components/LogCard';
+import SessionDetails from './SessionDetails';
 import SeeAllModal from './components/SeeAllModal';
 import EditMatchModal from './components/EditMatchModal';
 import AutoDetectSheet from './components/AutoDetectSheet';
-import UndoToast from './components/UndoToast';
 import type { Match, Player } from '../types';
+import './session.css';
 
 const UNDO_MS = 4500;
 
 export default function SessionPage() {
   const { data: live, loading, error, empty, refresh } = useLiveSession();
-  const isMobile = useIsMobile();
+  const layout = useLayoutMode();
   const [characters, setCharacters] = useState<string[]>([]);
   const [charUsage, setCharUsage] = useState<CharacterUsage>(EMPTY_USAGE);
   const [modal, setModal] = useState<'all' | null>(null);
@@ -32,8 +30,7 @@ export default function SessionPage() {
   const [showAuto, setShowAuto] = useState(false);
   const [undo, setUndo] = useState<{ winner: Player } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mobileRef = useRef<SessionMobileHandle>(null);
-  const desktopRef = useRef<SessionDesktopHandle>(null);
+  const logCardRef = useRef<HTMLElement>(null);
 
   // Fetched once: the pick counts order each picker's list, and holding them
   // steady for the session means an open popover never reshuffles under the
@@ -104,68 +101,36 @@ export default function SessionPage() {
   if (loading) return <LoadingState label="Loading session…" />;
   if (error && !live && !empty) return <ErrorState message={error} onRetry={refresh} />;
 
-  // Mobile: the self-contained tab app handles its own empty state.
-  if (isMobile) {
-    return (
-      <>
-        <SessionMobile
-          ref={mobileRef}
-          live={empty ? null : live}
-          form={form}
-          characters={characters}
-          charUsage={charUsage}
-          onAutoDetect={() => setShowAuto(true)}
-        />
-        {showAuto && (
-          <AutoDetectSheet
-            mobile
-            onClose={() => setShowAuto(false)}
-            onLogManually={() => {
-              setShowAuto(false);
-              mobileRef.current?.goToLogTab();
-            }}
-          />
-        )}
-        {undo && <UndoToast winner={undo.winner} onUndo={handleUndo} bottomOffset={92} />}
-      </>
-    );
-  }
-
-  // Desktop, no games yet: still offer the log form so the first match can start a session.
-  if (empty || !live) {
-    return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 340px', minHeight: '100vh' }}>
-        <div style={{ padding: '48px 34px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', gap: 10 }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--fg-light)', fontFamily: 'var(--font-display)' }}>
-            No active session
-          </div>
-          <div style={{ color: 'var(--gray)', maxWidth: 360 }}>
-            Log your first match in the rail to start a new session. It'll come to life here — scoreboard, momentum, and the on-deck matchup.
-          </div>
-        </div>
-        <LogRail form={form} characters={characters} charUsage={charUsage} />
-        {undo && <UndoToast winner={undo.winner} onUndo={handleUndo} />}
-      </div>
-    );
-  }
+  const session = empty ? null : live;
 
   return (
     <>
-      <SessionDesktop
-        ref={desktopRef}
-        live={live}
-        form={form}
-        characters={characters}
-        charUsage={charUsage}
-        onSeeAll={() => setModal('all')}
-        onEditMatch={setEditMatch}
-        onAutoDetect={() => setShowAuto(true)}
-      />
+      <div className="session-page" data-layout={layout}>
+        <LogCard
+          ref={logCardRef}
+          live={session}
+          form={form}
+          characters={characters}
+          charUsage={charUsage}
+          undoWinner={undo?.winner ?? null}
+          onUndo={handleUndo}
+          onAutoDetect={() => setShowAuto(true)}
+        />
+        <div className="session-details">
+          <SessionDetails
+            live={session}
+            wide={layout === 'wide'}
+            onSeeAll={() => setModal('all')}
+            onEditMatch={setEditMatch}
+            onAutoDetect={() => setShowAuto(true)}
+          />
+        </div>
+      </div>
 
-      {modal === 'all' && (
+      {modal === 'all' && session && (
         <SeeAllModal
-          sessionName={live.displayName}
-          matches={live.matches}
+          sessionName={session.displayName}
+          matches={session.matches}
           onClose={() => setModal(null)}
           onEdit={(m) => {
             setModal(null);
@@ -187,15 +152,14 @@ export default function SessionPage() {
 
       {showAuto && (
         <AutoDetectSheet
+          mobile={layout === 'compact'}
           onClose={() => setShowAuto(false)}
           onLogManually={() => {
             setShowAuto(false);
-            desktopRef.current?.focusLogRail();
+            logCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }}
         />
       )}
-
-      {undo && <UndoToast winner={undo.winner} onUndo={handleUndo} />}
     </>
   );
 }

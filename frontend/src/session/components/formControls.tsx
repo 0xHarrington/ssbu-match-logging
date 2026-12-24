@@ -2,7 +2,6 @@
 // Selected-state colors mirror the prototype exactly.
 import type { ReactNode } from 'react';
 import CharToken from './CharToken';
-import { stageImages } from '../../lib/stages';
 import { PLAYER_HEX, PLAYER_PICK_BG } from '../palette';
 import { useViewer } from '../../viewer';
 import type { Player } from '../../types';
@@ -113,79 +112,33 @@ interface StageGridProps {
   stages: string[];
   value: string;
   onChange: (stage: string) => void;
-  /** 'tile' = art band + name (log rail); 'chip' = text chip (edit modal). */
-  variant?: 'tile' | 'chip';
 }
 
-export function StageGrid({ stages, value, onChange, variant = 'tile' }: StageGridProps) {
+export function StageGrid({ stages, value, onChange }: StageGridProps) {
   const { home } = useViewer();
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: variant === 'tile' ? 8 : 6 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
       {stages.map((stage) => {
         const selected = value === stage;
-        if (variant === 'chip') {
-          return (
-            <button
-              key={stage}
-              onClick={() => onChange(stage)}
-              style={{
-                borderRadius: 9,
-                padding: '8px 10px',
-                cursor: 'pointer',
-                fontSize: 11,
-                fontWeight: 600,
-                fontFamily: 'var(--font-display)',
-                transition: 'all 0.15s',
-                textAlign: 'left',
-                background: selected ? PLAYER_PICK_BG[home] : 'var(--card)',
-                color: selected ? 'var(--home)' : 'var(--gray)',
-                border: `1px solid ${selected ? 'var(--home)' : 'var(--line)'}`,
-              }}
-            >
-              {stage}
-            </button>
-          );
-        }
-        const art = stageImages[stage];
         return (
           <button
             key={stage}
             onClick={() => onChange(stage)}
             style={{
-              position: 'relative',
-              overflow: 'hidden',
-              borderRadius: 12,
+              borderRadius: 9,
+              padding: '8px 10px',
               cursor: 'pointer',
+              fontSize: 11,
+              fontWeight: 600,
+              fontFamily: 'var(--font-display)',
               transition: 'all 0.15s',
-              padding: 0,
-              background: 'var(--card)',
+              textAlign: 'left',
+              background: selected ? PLAYER_PICK_BG[home] : 'var(--card)',
+              color: selected ? 'var(--home)' : 'var(--gray)',
               border: `1px solid ${selected ? 'var(--home)' : 'var(--line)'}`,
-              boxShadow: selected ? '0 0 0 1px var(--home)' : undefined,
             }}
           >
-            <div
-              style={{
-                height: 30,
-                background: art
-                  ? `center/cover no-repeat url(${art})`
-                  : 'repeating-linear-gradient(115deg,#2a2624,#2a2624 6px,#302b28 6px,#302b28 12px)',
-              }}
-            />
-            <div
-              style={{
-                padding: '7px 9px',
-                fontSize: 11,
-                fontWeight: 600,
-                lineHeight: 1.25,
-                minHeight: 38,
-                display: 'flex',
-                alignItems: 'center',
-                fontFamily: 'var(--font-display)',
-                color: selected ? 'var(--home)' : 'var(--fg)',
-              }}
-            >
-              {stage}
-            </div>
+            {stage}
           </button>
         );
       })}

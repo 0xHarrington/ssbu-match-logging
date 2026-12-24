@@ -14,20 +14,6 @@ export const PLAYER_HEX: Record<Player, string> = {
   Matt: '#b8bb26',
 };
 
-/** Panel gradient + border used by the scoreboard player panels. */
-export const PLAYER_PANEL: Record<Player, { bg: string; border: string; glow: string }> = {
-  Shayne: {
-    bg: 'linear-gradient(160deg,#2a1c0e,#1f1712)',
-    border: '#5a3410',
-    glow: 'rgba(254,128,25,0.18)',
-  },
-  Matt: {
-    bg: 'linear-gradient(160deg,#1e2410,#171f12)',
-    border: '#4a5410',
-    glow: 'rgba(184,187,38,0.18)',
-  },
-};
-
 /** Selected-state background for a player's pick button (log/edit forms). */
 export const PLAYER_PICK_BG: Record<Player, string> = {
   Shayne: '#2a1c0e',

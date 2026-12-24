@@ -1,15 +1,19 @@
 // AppShell — the redesign's application frame.
 //
-// Desktop (>=1220px): a left sidebar (logo, nav, active-rivalry card) + a
-// fluid content area. The sidebar collapses to an icon-only 68px ribbon; the
-// choice persists in localStorage. The Session page supplies its own
-// main+log-rail grid inside that area; other pages just fill it.
+// Medium and wide windows: a left sidebar (logo, nav, active-rivalry card) + a
+// fluid content area. From 1220px up it can collapse to an icon-only 68px
+// ribbon (the choice persists in localStorage); below that it is always the
+// ribbon, so no height goes to navigation.
 //
-// Mobile (<1220px): a slim top bar with a hamburger that opens a left drawer
-// for cross-page navigation. The Session page renders its own bottom tab bar.
+// Compact windows (<720px): a slim top bar with a hamburger that opens a left
+// drawer.
+//
+// Both render the same grid with the same keyed <main>, so resizing the window
+// (rotating an iPad, opening Split View) never remounts the page inside it.
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useIsMobile } from '../../hooks/useMediaQuery';
+import { FULL_SIDEBAR_MIN } from '../../hooks/layoutMode';
+import { useLayoutMode, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useViewer } from '../../viewer';
 import {
   CharactersIcon,
@@ -51,7 +55,7 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
-function Logo({ compact = false }: { compact?: boolean }) {
+function Logo({ compact = false, size = 30 }: { compact?: boolean; size?: number }) {
   return (
     <Link
       to="/"
@@ -65,8 +69,8 @@ function Logo({ compact = false }: { compact?: boolean }) {
     >
       <span
         style={{
-          width: 30,
-          height: 30,
+          width: size,
+          height: size,
           borderRadius: 9,
           background: 'var(--home)',
           color: '#1b1817',
@@ -189,7 +193,7 @@ function ActiveRivalryCard() {
   );
 }
 
-function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle?: () => void }) {
   return (
     <aside
       style={{
@@ -200,7 +204,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         flexDirection: 'column',
         position: 'sticky',
         top: 0,
-        height: '100vh',
+        height: '100dvh',
       }}
     >
       <div
@@ -216,24 +220,26 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
       <NavLinks compact={collapsed} />
       <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
         {!collapsed && <ActiveRivalryCard />}
-        <button
-          onClick={onToggle}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          style={{
-            background: 'transparent',
-            border: '1px solid var(--line-2)',
-            borderRadius: 10,
-            padding: '8px 0',
-            color: 'var(--gray)',
-            cursor: 'pointer',
-            fontFamily: 'var(--font-mono)',
-            fontSize: 13,
-            width: '100%',
-          }}
-        >
-          {collapsed ? '»' : '« Collapse'}
-        </button>
+        {onToggle && (
+          <button
+            onClick={onToggle}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            style={{
+              background: 'transparent',
+              border: '1px solid var(--line-2)',
+              borderRadius: 10,
+              padding: '8px 0',
+              color: 'var(--gray)',
+              cursor: 'pointer',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 13,
+              width: '100%',
+            }}
+          >
+            {collapsed ? '»' : '« Collapse'}
+          </button>
+        )}
       </div>
     </aside>
   );
@@ -246,7 +252,7 @@ function MobileTopBar({ onMenu }: { onMenu: () => void }) {
         position: 'sticky',
         top: 0,
         zIndex: 40,
-        height: 56,
+        height: 44,
         background: 'var(--deep1)',
         borderBottom: '1px solid var(--line-2)',
         display: 'flex',
@@ -255,7 +261,7 @@ function MobileTopBar({ onMenu }: { onMenu: () => void }) {
         padding: '0 16px',
       }}
     >
-      <Logo />
+      <Logo size={26} />
       <button
         onClick={onMenu}
         aria-label="Open menu"
@@ -264,7 +270,8 @@ function MobileTopBar({ onMenu }: { onMenu: () => void }) {
           border: 'none',
           color: 'var(--gray)',
           cursor: 'pointer',
-          padding: 6,
+          padding: 10,
+          marginRight: -10,
           display: 'flex',
         }}
       >
@@ -332,8 +339,13 @@ function readSidebarCollapsed(): boolean {
 }
 
 export default function AppShell({ children }: { children: ReactNode }) {
-  const isMobile = useIsMobile();
+  const canExpand = useMediaQuery(`(min-width: ${FULL_SIDEBAR_MIN}px)`);
   const location = useLocation();
+  const layout = useLayoutMode();
+  // The player tearsheet is a fixed-width export canvas, so it keeps the top
+  // bar rather than giving up width to the ribbon.
+  const fixedWidthPage = location.pathname === '/player-tearsheet';
+  const compact = layout === 'compact' || (fixedWidthPage && !canExpand);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
 
@@ -352,28 +364,27 @@ export default function AppShell({ children }: { children: ReactNode }) {
   // Close the drawer whenever the route changes.
   useEffect(() => setDrawerOpen(false), [location.pathname]);
 
-  if (isMobile) {
-    return (
-      <div style={{ minHeight: '100vh', background: 'var(--deep0)', display: 'flex', flexDirection: 'column' }}>
-        <MobileTopBar onMenu={() => setDrawerOpen(true)} />
-        {drawerOpen && <MobileDrawer onClose={() => setDrawerOpen(false)} />}
-        <main style={{ flex: 1, minWidth: 0 }}>{children}</main>
-      </div>
-    );
-  }
+  const ribbon = collapsed || !canExpand;
 
   return (
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: `${collapsed ? 68 : 224}px minmax(0, 1fr)`,
-        minHeight: '100vh',
+        gridTemplateColumns: compact ? 'minmax(0, 1fr)' : `${ribbon ? 68 : 224}px minmax(0, 1fr)`,
+        gridTemplateRows: compact ? 'auto 1fr' : undefined,
+        minHeight: '100dvh',
         background: 'var(--deep0)',
-        transition: 'grid-template-columns 0.2s ease',
       }}
     >
-      <Sidebar collapsed={collapsed} onToggle={toggleSidebar} />
-      <main style={{ minWidth: 0 }}>{children}</main>
+      {compact ? (
+        <MobileTopBar key="nav" onMenu={() => setDrawerOpen(true)} />
+      ) : (
+        <Sidebar key="nav" collapsed={ribbon} onToggle={canExpand ? toggleSidebar : undefined} />
+      )}
+      <main key="main" style={{ minWidth: 0 }}>
+        {children}
+      </main>
+      {compact && drawerOpen && <MobileDrawer key="drawer" onClose={() => setDrawerOpen(false)} />}
     </div>
   );
 }

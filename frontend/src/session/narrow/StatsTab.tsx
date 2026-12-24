@@ -1,4 +1,4 @@
-// StatsTab — the mobile all-time overview: donut, record, two tiles, and a
+// StatsTab — the narrow-window all-time overview: donut, record, two tiles, and a
 // win-rate-over-time sparkline. This is where global/all-time stats live (the
 // Session tab stays session-scoped, per the design's key decision).
 import { useEffect, useState } from 'react';
@@ -54,7 +54,7 @@ export default function StatsTab() {
         : { player: 'Tied', length: sStreak };
 
   return (
-    <div style={{ padding: '8px 18px 24px' }}>
+    <div>
       <div style={{ fontSize: 19, fontWeight: 700, color: 'var(--fg-light)', marginBottom: 4, fontFamily: 'var(--font-display)' }}>All-time</div>
       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', marginBottom: 18 }}>
         {totalGames.toLocaleString()} matches · {sessionCount} sessions

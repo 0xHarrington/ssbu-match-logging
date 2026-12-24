@@ -42,3 +42,15 @@ export const ACTIVE_STAGES: (keyof typeof STAGE_IMAGES)[] = [
   'Kalos Pokemon League',
   'Hollow Bastion',
 ];
+
+/** Labels short enough for a four-across stage picker in a narrow window. */
+export const STAGE_SHORT_NAMES: Record<string, string> = {
+  'Battlefield': 'Battlefield',
+  'Small Battlefield': 'Small BF',
+  'Final Destination': 'Final D',
+  'Pokemon Stadium 2': 'PS2',
+  'Smashville': 'Smashville',
+  'Town & City': 'Town',
+  'Kalos Pokemon League': 'Kalos',
+  'Hollow Bastion': 'Hollow',
+};
