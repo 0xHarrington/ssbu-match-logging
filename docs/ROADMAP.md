@@ -296,7 +296,8 @@ first, label by using.
   **damage-over-time series**: OCR the two fixed-position % readouts, store
   `{t, p1_pct, p2_pct, stock_events[]}` as a per-match JSON artifact, chart it
   on a match detail view. Homography calibration (corner-tap) enters here,
-  where classical CV needs it.
+  where classical CV needs it. *(2026-12-24: the percent reader is live in the
+  browser rather than in server-side OpenCV; see `plans/012`.)*
 - **V2 (optional):** on-device ONNX/WebGPU for offline/private capture, and/or
   auto-submit with a 10-s undo window once measured precision justifies it.
 

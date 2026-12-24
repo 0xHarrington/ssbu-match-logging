@@ -17,6 +17,10 @@ from auth import (  # noqa: E402
     require_site_auth,
 )
 from game_data import EASTERN, GameDataManager  # noqa: F401, E402
+from percent_timelines import (  # noqa: E402
+    PercentStore,
+    create_percent_blueprint,
+)
 from routes_matches import bp as matches_bp  # noqa: E402
 from routes_players import bp as players_bp  # noqa: E402
 from routes_sessions import bp as sessions_bp  # noqa: E402
@@ -34,10 +38,13 @@ logger = logging.getLogger(__name__)
 
 # Auto-logging V0 (plans/010): /api/vision/* keyframe -> extract -> confirm.
 # Module-level so tests can swap vision_service.extractor for a fake.
+# Percent timelines read by the capture page (plans/012) check its cards.
+percent_store = PercentStore(DATA_DIR, _atomic_replace)
 vision_service = create_vision_service(
-    data_manager, DATA_DIR, atomic_replace=_atomic_replace
+    data_manager, DATA_DIR, percent_store, atomic_replace=_atomic_replace
 )
 app.register_blueprint(vision_service.blueprint)
+app.register_blueprint(create_percent_blueprint(percent_store))
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(matches_bp)

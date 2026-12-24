@@ -100,6 +100,12 @@ flowchart LR
   once. "Replay a video" runs a recording through the same code without logging
   anything and exports the reads as JSON. Requires the `ANTHROPIC_API_KEY`
   secret. Next steps are in `plans/011-live-continuous-monitor.md`.
+- **Percent reader**: while capture runs, the page also reads both damage meters
+  ten times a second on the device, with no API calls, and stores one percent
+  timeline per match in `DATA_DIR/vision/percents/`. The timeline counts stocks
+  on its own, and the confirm card warns when the two counts contradict each
+  other. Saved frames get a colour-corrected copy that uses the white percent
+  digits as reference. Design, results and limits: `plans/012-percent-reader.md`.
 - **Session tracking**: games auto-group into sessions (a 4+ hour gap starts a
   new one)
 - **Statistics dashboard**: H2H hero, win rates, streaks, recent form, advanced
@@ -202,7 +208,9 @@ backend/
   stock_reader.py       # auto-capture: counts stock icons, works out how a match ended
   match_tracker.py      # auto-capture: match start/end, votes, when a match is settled
   match_card.py         # auto-capture: who is on which side, and the confirm card
-  tools/                # build stage_refs.npz; score a recorded session
+  percent_timelines.py  # auto-capture: stores percent timelines, checks stock counts
+  frame_colour.py       # auto-capture: colour-corrected copies of saved frames
+  tools/                # build stage_refs.npz and the digit shapes; score a session
   characters.json       # character roster / metadata
   game_results.csv      # match store (dev; on the Fly volume in prod)
   .env.example          # SITE_PASSWORD, DATA_DIR, FLASK_DEBUG
@@ -212,6 +220,7 @@ frontend/src/
                         #   components/ (LogCard…), narrow/, useLogForm, format,
                         #   characterOrder (per-player fighter picker ordering)
   hooks/                # useLiveSession (derives the live session), layoutMode, useMediaQuery
+  capture/              # auto-capture: TV corners, straightening, percent reader
   lib/api.ts            # typed API client (new screens); lib/stages.ts stage map
   types.ts              # shared domain types for the redesign
   StatsPage / Session*  # dashboards, session views, tearsheets

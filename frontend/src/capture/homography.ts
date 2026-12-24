@@ -46,6 +46,21 @@ export function squareToQuad(q: Quad): Mat3 {
   ];
 }
 
+/** Matrix taking the unit square to a box inside `q`. The box is given as
+ *  fractions of the straightened picture. */
+export function boxInQuad(
+  q: Quad,
+  box: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
+): Mat3 {
+  const m = squareToQuad(q);
+  const { x, y, w, h } = box;
+  return [
+    m[0] * w, m[1] * h, m[0] * x + m[1] * y + m[2],
+    m[3] * w, m[4] * h, m[3] * x + m[4] * y + m[5],
+    m[6] * w, m[7] * h, m[6] * x + m[7] * y + m[8],
+  ];
+}
+
 export function project(m: Mat3, p: Point): Point {
   const w = m[6] * p.x + m[7] * p.y + m[8];
   return {

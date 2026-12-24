@@ -73,7 +73,7 @@ log are expected.
    damage meters, and build the card when the match ends.
    *Gate:* winner and stocks match the log in at least 95% of matches, and no
    card field is wrong.
-3. **Percent timeline** (separate branch, `feat/percent-reader`). Sample the
+3. **Percent timeline** (built 2026-12-24, see `plans/012-percent-reader.md`). Sample the
    damage meters at 1 Hz or faster, clean the series (percent rises until a
    stock is lost), store one JSON file per match.
    Compare the vision model with local digit matching on the same recording.
@@ -177,8 +177,8 @@ How it works, and what did not:
 - Stocks and winner were also scored with simulated looks (ordinary colour,
   darker, brighter, warm). Every answer stayed right.
 - The percent reader counts stocks independently, from resets to 0% and blank
-  meters. It matches the log on all 38 logged matches, so the two can check each
-  other.
+  meters. It agrees with the log in 37 of the 38 logged matches and leaves one
+  open, so the two can check each other. The card warns when they differ.
 
 Limits: one night, and the rules were worked out on that same night. No match in
 it was quit after 30 s, so the quit rule has only been tested on made-up frames.

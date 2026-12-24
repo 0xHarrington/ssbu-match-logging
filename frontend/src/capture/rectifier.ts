@@ -1,5 +1,7 @@
 // Draws the TV region of a video frame as a flat 16:9 picture, on the GPU.
-import { squareToQuad, type Quad } from './homography';
+import { boxInQuad, squareToQuad, type Mat3, type Quad } from './homography';
+import type { MeterBox } from './meterLock';
+import type { GreyImage } from './percentReader';
 
 export const OUTPUT_W = 1280;
 export const OUTPUT_H = 720;
@@ -41,10 +43,10 @@ export class Rectifier {
   private readonly gl: WebGLRenderingContext;
   private readonly mapLocation: WebGLUniformLocation | null;
 
-  constructor() {
+  constructor(width = OUTPUT_W, height = OUTPUT_H) {
     this.canvas = document.createElement('canvas');
-    this.canvas.width = OUTPUT_W;
-    this.canvas.height = OUTPUT_H;
+    this.canvas.width = width;
+    this.canvas.height = height;
     const gl = this.canvas.getContext('webgl', { preserveDrawingBuffer: true });
     if (!gl) throw new Error('This browser cannot process the camera picture (no WebGL)');
     this.gl = gl;
@@ -79,21 +81,66 @@ export class Rectifier {
     return this.gl.isContextLost();
   }
 
-  toJpeg(video: HTMLVideoElement, quad: Quad): Promise<Blob> {
+  /** Draws the part of the uploaded frame that `m` maps to, `x` pixels in. */
+  private draw(m: Mat3, x: number, width: number, height: number): void {
     const { gl } = this;
-    const m = squareToQuad(quad);
     // WebGL takes matrices column by column.
     const columns = [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
-    gl.viewport(0, 0, OUTPUT_W, OUTPUT_H);
+    gl.viewport(x, 0, width, height);
     gl.uniformMatrix3fv(this.mapLocation, false, columns);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private upload(video: HTMLVideoElement): void {
+    const { gl } = this;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
+  }
+
+  toJpeg(video: HTMLVideoElement, quad: Quad): Promise<Blob> {
+    this.upload(video);
+    this.draw(squareToQuad(quad), 0, OUTPUT_W, OUTPUT_H);
     return new Promise((resolve, reject) => {
       this.canvas.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error('Could not encode the frame'))),
         'image/jpeg',
         JPEG_QUALITY,
       );
+    });
+  }
+
+  /** The red channel of several same-sized boxes of the straightened picture.
+   *  The canvas must be at least `boxes.length * width` by `height`. */
+  redBoxes(
+    video: HTMLVideoElement,
+    quad: Quad,
+    boxes: readonly MeterBox[],
+    width: number,
+    height: number,
+  ): GreyImage[] {
+    const { gl } = this;
+    this.upload(video);
+    boxes.forEach((box, i) => {
+      const place = {
+        x: box.x / OUTPUT_W,
+        y: box.y / OUTPUT_H,
+        w: (width * box.scale) / OUTPUT_W,
+        h: (height * box.scale) / OUTPUT_H,
+      };
+      this.draw(boxInQuad(quad, place), i * width, width, height);
+    });
+    const total = boxes.length * width;
+    const rgba = new Uint8Array(total * height * 4);
+    gl.readPixels(0, 0, total, height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    return boxes.map((_, i) => {
+      const data = new Uint8Array(width * height);
+      for (let row = 0; row < height; row++) {
+        // readPixels starts from the bottom row.
+        const from = (height - 1 - row) * total + i * width;
+        for (let col = 0; col < width; col++) {
+          data[row * width + col] = rgba[(from + col) * 4];
+        }
+      }
+      return { data, width, height };
     });
   }
 }
