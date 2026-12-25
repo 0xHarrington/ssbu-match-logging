@@ -104,7 +104,7 @@ API side of this seam.
 | Not a bug | SPA fallback path traversal | Verified safe: raw `os.path.join` only feeds an `isfile` check; serving goes through `send_from_directory` (safe_join + 404) |
 | Not a bug | Timing-unsafe password compare | Verified `hmac.compare_digest` in the auth gate |
 | Not worth doing | react-router v7 migration for the `@remix-run/router` advisory | Advisory class (SSR/loader spoofing) unreachable in a plain client `BrowserRouter`; v7 is a real migration cost. All other npm-audit vulns are dev-toolchain, never bundled |
-| Not worth doing | Removing `motion` (only importer: dither tooltip) | Bundle win too small to justify touching vendored code |
+| Done 2026-12-25 | Removing `motion` (only importer: dither tooltip) | Went with dither-kit, along with `clsx` and `d3-shape` |
 | Not worth doing (now) | mypy on the backend | Noisy on pandas-heavy single-file code; revisit at the P2 module split |
 | Not worth doing (now) | Timezone-aware client-side date formatting | Single-locale couch app by design until P3 |
 | Deferred, recorded | Six duplicate date formatters in older pages (SessionDetail/Tearsheet/History/Comparison/MatchEditorModal) | Belongs to the typed-API/older-page sweep (ROADMAP §4 backlog #2) |
@@ -112,7 +112,7 @@ API side of this seam.
 | Deferred, recorded | Bare `/log_game` + `/matchup_stats` route removal | Aliased; remove at P3 auth cutover |
 | Deferred, recorded | `requirements.in`/pip-tools split of the flat pinned freeze | Nice-to-have; P2 module split is the natural moment |
 | Kept as-is | `backend/spare data/jaspy.csv` and other untracked local CSVs | Data, not code; jaspy.csv is a planned P1 seed |
-| Kept as-is (default) | Dither-kit unused chart types | Pruned in the hygiene pass as optional surface reduction with an explicit revert hatch |
+| Closed 2026-12-25 | Dither-kit unused chart types | The whole kit was removed (`docs/ROADMAP.md` §5) |
 
 ## Audit surface note
 

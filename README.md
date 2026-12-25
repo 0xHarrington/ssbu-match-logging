@@ -6,7 +6,7 @@ one container, backed by CSV storage with session grouping and rich analytics.
 Roughly 3,200 historical matches are already logged.
 
 **Stack:** React 19 · react-router 6 · Vite 6 · TypeScript 5.8 ·
-[dither-kit](https://www.tripwire.sh/dither-kit) charts (vendored, MIT) ·
+hand-drawn SVG charts (`frontend/src/charts/`, no chart library) ·
 Space Grotesk / IBM Plex Mono type system · Flask 3.1 · gunicorn · pandas / numpy ·
 deployed on Fly.io.
 
@@ -20,7 +20,7 @@ until real multi-user auth ships.
 ```mermaid
 flowchart TB
     subgraph client["Client — browser (Matt / Shayne)"]
-        SPA["React 19 SPA<br/>react-router · dither-kit charts"]
+        SPA["React 19 SPA<br/>react-router · SVG charts"]
     end
 
     subgraph fly["Fly.io — single container · ewr · shared-cpu-1x 512MB"]
@@ -108,21 +108,27 @@ flowchart LR
   digits as reference. Design, results and limits: `plans/012-percent-reader.md`.
 - **Session tracking**: games auto-group into sessions (a 4+ hour gap starts a
   new one)
-- **Statistics dashboard**: H2H hero, win rates, streaks, recent form, advanced
-  metrics, top characters/matchups, games-by-month, plus a day/time performance
-  heatmap and stage win-rate breakdown
-- **Per-player stats**: win-rate timelines, day/hour performance heatmaps,
-  character and stage stats, tearsheets. `/api/users/<name>/…` accepts any
+- **Statistics dashboard**: H2H tug of war (all-time against the last 50), the
+  running score over every game, rolling and monthly win rates, how games end by
+  stocks, tilt and fatigue, matchup grid, games by month, day/time grid, hourly
+  rates, and stage edge (win rate against what the matchups played there predict)
+- **25-game minimum**: nothing shows or is ranked by a win rate from fewer than 25
+  games, and charts say how many they left out. The number lives in
+  `backend/game_data.py` (`MIN_RATE_GAMES`) and `frontend/src/charts/minGames.ts`
+- **Per-player stats**: rolling and monthly win rates, day/time grid and hourly
+  rates filterable by fighter, a ranked fighter list, stage stats, tearsheets.
+  `/api/users/<name>/…` accepts any
   casing of `matt`/`shayne` and 404s unknown names; the sidebar Tearsheets link
   opens the logged-in player's own tearsheet
 - **Character analytics**: roster ranked by win rate with S/A/B/C tier badges,
-  win-rate distribution, per-character matchup/stage detail
-- **Session history**: browse sessions, session detail views, session comparison,
+  each player's fighters with 95% ranges, per-character matchup/stage/usage detail
+- **Session history**: a calendar of every night played, margin per session,
+  game-by-game story of each session, session comparison,
   and a shareable PNG session tearsheet. Copy and Download work on both
   tearsheets (sub-pixel gradient hairlines are stripped before the html2canvas
   render; the clipboard write starts inside the click for Safari/iOS)
 - **Consistent design language**: every interior page shares the redesign's shell,
-  type system, and dither-kit charts (shared primitives in `components/ui.tsx`)
+  type system, and charts (shared primitives in `components/ui.tsx`)
 - **Local CSV storage**: timestamped entries with an automatic backup on each
   boot; every rewrite is atomic (temp file + fsync + `os.replace`), so a stop
   mid-write can't truncate the match file
@@ -199,6 +205,7 @@ backend/
   runtime.py            # DATA_DIR and the shared data_manager instance
   storage.py            # atomic file replace (_atomic_replace / _atomic_write_csv)
   routes_matches.py     # log/undo/edit/delete matches, match list, core stats
+  routes_charts.py      # /api/game_log: the whole match log, compact, for the charts
   routes_players.py     # characters + per-player (/api/users/<name>/…) endpoints
   routes_sessions.py    # sessions, head-to-head, advanced metrics, tearsheet data
   vision.py             # auto-capture: frame extraction + pending confirm queue
@@ -227,7 +234,9 @@ frontend/src/
   CharacterAnalytics/Detail.tsx
   components/shell/     # AppShell (sidebar / ribbon / top bar + drawer), nav icons
   components/ui.tsx     # shared page primitives (PageColumn, Card, StatTile, TierBadge…)
-  components/           # CharacterDisplay, PerformanceHeatmap, Feedback, dither/, stats/
+  components/           # CharacterDisplay, Feedback, stats/
+  charts/               # every chart. GameCharts loads /api/game_log once per page;
+                        #   stats.ts + overTime.ts do the maths (tested), frame.tsx draws
 docs/DEPLOY.md          # Fly.io runbook
 docs/ROADMAP.md         # public-launch roadmap
 Dockerfile              # 2-stage build: Vite bundle -> Python runtime
