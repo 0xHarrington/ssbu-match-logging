@@ -5,6 +5,7 @@ import { SplitBar } from './bars';
 import { useViewer } from '../../viewer';
 import type { MatchupRecord } from '../../hooks/matchupRecord';
 import type { Matchup } from '../../hooks/useMatchup';
+import { shownRate } from '../../charts/scales';
 
 interface Column {
   label: string;
@@ -21,7 +22,7 @@ function MatchupColumn({ label, record, emptyText }: Column) {
   const homeWins = home === 'Matt' ? m : s;
   const awayWins = home === 'Matt' ? s : m;
   // Viewer-denominated: the headline percentage is the home player's win rate.
-  const pct = games > 0 ? Math.round((homeWins / games) * 100) : null;
+  const winRate = shownRate(homeWins, games);
 
   return (
     <div style={{ background: 'var(--deep0)', border: '1px solid var(--line-2)', borderRadius: 14, padding: 15 }}>
@@ -35,7 +36,7 @@ function MatchupColumn({ label, record, emptyText }: Column) {
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 24, fontWeight: 700, color: 'var(--fg-light)' }}>
               {homeWins}–{awayWins}
             </span>
-            {pct != null && <span style={{ fontSize: 12, color: 'var(--home)', fontWeight: 600 }}>{pct}%</span>}
+            {winRate && <span style={{ fontSize: 12, color: 'var(--home)', fontWeight: 600 }}>{winRate}</span>}
           </div>
           <SplitBar shayne={s} matt={m} height={7} radius={4} />
         </>

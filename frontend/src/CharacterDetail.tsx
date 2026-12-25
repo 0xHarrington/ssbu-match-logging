@@ -1,22 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import CharacterDisplay from './components/CharacterDisplay';
-import { PerformanceHeatmap } from './components/PerformanceHeatmap';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
 import type { Player } from './types';
 import { useViewer } from './viewer';
-import {
-  BarChart,
-  Bar,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Legend,
-  Tooltip,
-  type ChartConfig,
-} from './components/dither';
+import { Card, SectionTitle } from './components/ui';
+import { WithGames, useGameLog } from './charts/GameCharts';
+import { UsageBySession, UsageShare } from './charts/FighterUsage';
+import { MatchupDots, PlayerRows } from './charts/RateRows';
+import { DayTimeGrid, HourlyRates } from './charts/TimeOfDay';
+import { fighterOf } from './charts/gameLog';
+import { MIN_GAMES, hasEnough } from './charts/minGames';
+import { shownRate } from './charts/scales';
+import { rateOf } from './charts/stats';
 
 interface MatchupData {
   opponent: string;
@@ -60,52 +57,16 @@ interface CharacterStatsData {
   matt_matchups: MatchupData[];
 }
 
-interface TimelineData {
-  session_id: string;
-  date: string;
-  datetime: string;
-  games: number;
-}
-
-interface MatchupChartRow {
-  opponent: string;
-  winRate: number;
-  games: number;
-  wins: number;
-  losses: number;
-}
-
-interface PlayerComparisonRow {
-  metric: string;
-  shayne: number;
-  matt: number;
-}
-
-interface TimelineChartRow {
-  date: string;
-  games: number;
-  trend: number;
-}
-
-const matchupChartConfig: ChartConfig = {
-  winRate: { label: 'Win Rate %', color: 'blue' },
-};
-
 // Home/away lookups over the fixed-name payload: order follows the viewer
 // (home first), colors follow the player.
 const STATS_KEY = { Shayne: 'shayne_stats', Matt: 'matt_stats' } as const satisfies Record<Player, string>;
-const SERIES_KEY = { Shayne: 'shayne', Matt: 'matt' } as const satisfies Record<Player, string>;
-const DITHER = { Shayne: 'orange', Matt: 'green' } as const satisfies Record<Player, string>;
 const PLAYER_HEX: Record<Player, string> = { Shayne: '#fe8019', Matt: '#b8bb26' };
 
-const playerComparisonConfig = (home: Player, away: Player): ChartConfig => ({
-  [SERIES_KEY[home]]: { label: home, color: DITHER[home] },
-  [SERIES_KEY[away]]: { label: away, color: DITHER[away] },
-});
-
-const timelineChartConfig: ChartConfig = {
-  games: { label: 'Games', color: 'aqua' },
-  trend: { label: 'Trend', color: 'yellow' },
+const CHART_PAIR: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))',
+  gap: '1rem',
+  marginBottom: '1rem',
 };
 
 const CharacterDetail: React.FC = () => {
@@ -114,9 +75,7 @@ const CharacterDetail: React.FC = () => {
   const [data, setData] = useState<CharacterStatsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [heatmapData, setHeatmapData] = useState<any>(null);
-  const [usingSimulatedHeatmap, setUsingSimulatedHeatmap] = useState(false);
-  const [timelineData, setTimelineData] = useState<TimelineData[]>([]);
+  const log = useGameLog();
 
   const fetchData = useCallback(async () => {
     if (!character) return;
@@ -141,92 +100,6 @@ const CharacterDetail: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
-
-  // Fetch heatmap data
-  useEffect(() => {
-    if (!character) return;
-
-    const fetchHeatmapData = async () => {
-      try {
-        const response = await fetch(`/api/characters/${encodeURIComponent(character)}/heatmap`);
-        const result = await response.json();
-        
-        if (result.success && result.data && result.data.length > 0) {
-          setHeatmapData(result.data);
-          setUsingSimulatedHeatmap(false);
-        } else {
-          setUsingSimulatedHeatmap(true);
-        }
-      } catch (err) {
-        console.error('Error fetching heatmap data:', err);
-        setUsingSimulatedHeatmap(true);
-      }
-    };
-
-    fetchHeatmapData();
-  }, [character]);
-
-  // Fetch timeline data
-  useEffect(() => {
-    if (!character) return;
-
-    const fetchTimelineData = async () => {
-      try {
-        const response = await fetch(`/api/characters/${encodeURIComponent(character)}/timeline`);
-        const result = await response.json();
-        
-        if (result.success && result.data) {
-          setTimelineData(result.data);
-        }
-      } catch (err) {
-        console.error('Error fetching timeline data:', err);
-      }
-    };
-
-    fetchTimelineData();
-  }, [character]);
-
-  // Top matchups (12+ games), deduped and sorted by games played
-  const matchupChartData: MatchupChartRow[] = data
-    ? Array.from(
-        new Map(
-          [...data.best_matchups, ...data.worst_matchups]
-            .filter(m => m.games >= 12)
-            .map(m => [m.opponent, m])
-        ).values()
-      )
-        .sort((a, b) => b.games - a.games)
-        .slice(0, 10)
-        .map(m => ({
-          opponent: m.opponent,
-          winRate: Math.round(m.win_rate),
-          games: m.games,
-          wins: m.wins,
-          losses: m.losses,
-        }))
-    : [];
-
-  const playerComparisonData: PlayerComparisonRow[] = data
-    ? [
-        { metric: 'Games', shayne: data.shayne_stats.games, matt: data.matt_stats.games },
-        { metric: 'Wins', shayne: data.shayne_stats.wins, matt: data.matt_stats.wins },
-        { metric: 'Win Rate', shayne: data.shayne_stats.win_rate, matt: data.matt_stats.win_rate },
-      ]
-    : [];
-
-  // Games per session plus adaptive rolling average trend
-  const timelineWindow = Math.min(5, Math.ceil(timelineData.length / 10));
-  const timelineChartData: TimelineChartRow[] = timelineData.map((d, i) => {
-    const start = Math.max(0, i - Math.floor(timelineWindow / 2));
-    const end = Math.min(timelineData.length, i + Math.ceil(timelineWindow / 2));
-    const slice = timelineData.slice(start, end);
-    const avg = slice.reduce((sum, s) => sum + s.games, 0) / slice.length;
-    return {
-      date: new Date(d.datetime).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-      games: d.games,
-      trend: Number(avg.toFixed(1)),
-    };
-  });
 
   if (loading) {
     return (
@@ -255,6 +128,13 @@ const CharacterDetail: React.FC = () => {
   }
   
   if (!data || !character) return null;
+
+  // Time of day and usage follow whoever plays this fighter more.
+  const mainPlayer = data[STATS_KEY[away]].games > data[STATS_KEY[home]].games ? away : home;
+  const players = [home, away].filter((p) => hasEnough(data[STATS_KEY[p]].games));
+  const rateColor = (rate: number, games: number) =>
+    !hasEnough(games) ? '#a89984' : rate >= 50 ? '#b8bb26' : '#fb4934';
+  const recent = data.recent_performance;
 
   return (
     <div className="stats-container" style={{ 
@@ -345,9 +225,9 @@ const CharacterDetail: React.FC = () => {
             <div style={{ 
               fontSize: '2rem', 
               fontWeight: 'bold', 
-              color: data.global_win_rate >= 50 ? '#b8bb26' : '#fb4934' 
+              color: rateColor(data.global_win_rate, data.total_games)
             }}>
-              {data.global_win_rate}%
+              {hasEnough(data.total_games) ? `${data.global_win_rate}%` : '–'}
             </div>
           </div>
           <div>
@@ -363,84 +243,56 @@ const CharacterDetail: React.FC = () => {
             <div style={{ 
               fontSize: '2rem', 
               fontWeight: 'bold', 
-              color: data.recent_performance.win_rate >= 50 ? '#b8bb26' : '#fb4934' 
+              color: rateColor(recent.win_rate, recent.games)
             }}>
-              {Math.round(data.recent_performance.win_rate)}%
+              {shownRate(recent.wins, recent.games) ?? `${recent.wins}–${recent.games - recent.wins}`}
             </div>
             <div style={{ fontSize: '0.7rem', color: '#a89984', marginTop: '0.25rem' }}>
-              Last {data.recent_performance.games} games
+              Last {recent.games} games
             </div>
           </div>
         </div>
       </div>
 
-      {/* Visualizations Row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
-        <div className="card" style={{ padding: '1rem' }}>
-          <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem', color: '#fbf1c7' }}>📊 Player Comparison</h3>
-          <div style={{ height: '220px', width: '100%' }}>
-            <BarChart data={playerComparisonData} config={playerComparisonConfig(home, away)}>
-              <XAxis dataKey="metric" />
-              <YAxis />
-              <Legend isClickable />
-              <Tooltip labelKey="metric" />
-              <Bar dataKey={SERIES_KEY[home]} variant="gradient" />
-              <Bar dataKey={SERIES_KEY[away]} variant="gradient" />
-            </BarChart>
-          </div>
-        </div>
-        <div className="card" style={{ padding: '1rem' }}>
-          <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem', color: '#fbf1c7' }}>🎯 Top Matchups</h3>
-          <div style={{ height: '220px', width: '100%' }}>
-            {matchupChartData.length > 0 ? (
-              <BarChart data={matchupChartData} config={matchupChartConfig}>
-                <XAxis dataKey="opponent" tickFormatter={(value) => String(value).split(' ')[0]} />
-                <YAxis tickFormatter={(value) => `${value}%`} />
-                <Tooltip labelKey="opponent" />
-                <Bar dataKey="winRate" variant="gradient" />
-              </BarChart>
-            ) : (
-              <div style={{
-                height: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#a89984',
-                fontSize: '0.8rem',
-                fontStyle: 'italic',
-                textAlign: 'center'
-              }}>
-                Not enough data<br />(12+ games needed per matchup)
-              </div>
-            )}
-          </div>
-        </div>
+      {/* Player comparison and matchups */}
+      <div style={CHART_PAIR}>
+        <Card>
+          <SectionTitle hint={character}>Player comparison</SectionTitle>
+          <PlayerRows
+            stats={{
+              Matt: rateOf(data.matt_stats.wins, data.matt_stats.games),
+              Shayne: rateOf(data.shayne_stats.wins, data.shayne_stats.games),
+            }}
+          />
+        </Card>
+        {players.map((player) => (
+          <Card key={player}>
+            <SectionTitle hint={`${player}'s win rate`}>{player}’s {character} by opponent</SectionTitle>
+            <WithGames log={log}>{(games) => <MatchupDots games={games} player={player} fighter={character} />}</WithGames>
+          </Card>
+        ))}
       </div>
 
-      {/* Performance Heatmap */}
-      <div className="card" style={{ padding: '1rem', marginBottom: '1rem' }}>
-        <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem', color: '#fbf1c7', textAlign: 'center' }}>
-          🔥 Performance by Time of Day
-          {usingSimulatedHeatmap && (
-            <span style={{ fontSize: '0.7rem', color: '#fabd2f', marginLeft: '0.5rem', fontWeight: 'normal' }}>
-              ⚠️ Using simulated data
-            </span>
-          )}
-        </h3>
-        <div style={{ fontSize: '0.7rem', color: '#a89984', marginBottom: '0.5rem', display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-          <span>Color = Win Rate (🔴 Low → 🟡 Mid → 🟢 High)</span>
-          <span>Brightness = Games Played (Darker = Fewer, Brighter = More)</span>
+      {/* Time of day */}
+      {hasEnough(data[STATS_KEY[mainPlayer]].games) && (
+        <div style={CHART_PAIR}>
+          <Card>
+            <SectionTitle hint={`${mainPlayer}'s ${character}`}>By night and time</SectionTitle>
+            <WithGames log={log}>
+              {(games) => <DayTimeGrid games={games.filter((g) => fighterOf(g, mainPlayer) === character)} player={mainPlayer} />}
+            </WithGames>
+          </Card>
+          <Card>
+            <SectionTitle hint={`${mainPlayer}'s ${character}`}>By hour</SectionTitle>
+            <WithGames log={log}>
+              {(games) => <HourlyRates games={games.filter((g) => fighterOf(g, mainPlayer) === character)} player={mainPlayer} />}
+            </WithGames>
+          </Card>
         </div>
-        <PerformanceHeatmap 
-          data={heatmapData}
-          usingSimulatedData={usingSimulatedHeatmap}
-          character={character}
-          height="260px"
-        />
-      </div>
+      )}
 
       {/* Player Stats & Stage Performance - Side by Side Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem', marginBottom: '1.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
         {/* Player Performance Card */}
         <div className="card" style={{ padding: '1rem' }}>
           <h2 style={{ fontSize: '1.1rem', marginBottom: '0.75rem' }}>👥 Player Performance</h2>
@@ -477,11 +329,11 @@ const CharacterDetail: React.FC = () => {
                     {player}
                   </h3>
                   <div style={{
-                    fontSize: '1.5rem',
+                    fontSize: hasEnough(ps.games) ? '1.5rem' : '0.85rem',
                     fontWeight: 'bold',
-                    color: ps.win_rate >= 50 ? '#b8bb26' : '#fb4934'
+                    color: rateColor(ps.win_rate, ps.games)
                   }}>
-                    {Math.round(ps.win_rate)}%
+                    {shownRate(ps.wins, ps.games) ?? `under ${MIN_GAMES} games`}
                   </div>
                 </div>
                 <div style={{
@@ -517,7 +369,7 @@ const CharacterDetail: React.FC = () => {
             <h2 style={{ fontSize: '1.1rem', marginBottom: '0.75rem' }}>🎯 Stage Performance</h2>
             <div style={{ 
               display: 'grid', 
-              gridTemplateColumns: 'repeat(3, 1fr)', 
+              gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', 
               gap: '0.75rem' 
             }}>
               {data.stage_performance
@@ -607,48 +459,24 @@ const CharacterDetail: React.FC = () => {
         )}
       </div>
 
-      {/* Usage Timeline */}
-      {timelineData.length > 0 && (
-        <div className="card" style={{ 
-          padding: '1.5rem', 
-          marginBottom: '1.5rem',
-          background: '#3c3836',
-          borderRadius: '12px',
-          border: '1px solid #504945',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.2)'
-        }}>
-          <h2 style={{ 
-            fontSize: '1.2rem', 
-            marginBottom: '1rem', 
-            color: '#fbf1c7',
-            fontWeight: 'bold'
-          }}>
-            📈 Usage Over Time
-          </h2>
-          <div style={{ 
-            fontSize: '0.85rem', 
-            color: '#a89984', 
-            marginBottom: '1rem' 
-          }}>
-            Games played with {character} across {timelineData.length} session{timelineData.length !== 1 ? 's' : ''}
-          </div>
-          <div style={{ height: '300px', width: '100%' }}>
-            <LineChart data={timelineChartData} config={timelineChartConfig}>
-              <XAxis dataKey="date" />
-              <YAxis />
-              <Legend isClickable />
-              <Tooltip labelKey="date" />
-              <Line dataKey="games" variant="gradient" />
-              <Line dataKey="trend" strokeVariant="dashed" />
-            </LineChart>
-          </div>
+      {/* Usage over time */}
+      {data.total_games > 0 && (
+        <div style={CHART_PAIR}>
+          <Card>
+            <SectionTitle hint={`share of ${mainPlayer}'s games`}>How often {mainPlayer} picks {character}</SectionTitle>
+            <WithGames log={log}>{(games) => <UsageShare games={games} player={mainPlayer} fighter={character} />}</WithGames>
+          </Card>
+          <Card>
+            <SectionTitle hint={`${mainPlayer}'s games`}>Games per session</SectionTitle>
+            <WithGames log={log}>{(games) => <UsageBySession games={games} player={mainPlayer} fighter={character} />}</WithGames>
+          </Card>
         </div>
       )}
 
       {/* Matchups - Enhanced Side by Side */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
         gap: '1rem'
       }}>
         {/* Best Matchups */}
@@ -679,11 +507,11 @@ const CharacterDetail: React.FC = () => {
             borderRadius: '6px',
             textAlign: 'center'
           }}>
-            Minimum 12 games required
+            At least {MIN_GAMES} games, 50% or better
           </div>
-          {data.best_matchups.filter(m => m.games >= 12).length > 0 ? (
+          {data.best_matchups.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              {data.best_matchups.filter(m => m.games >= 12).slice(0, 5).map((matchup) => (
+              {data.best_matchups.map((matchup) => (
                 <div key={matchup.opponent} style={{
                   background: '#282828',
                   borderRadius: '8px',
@@ -729,8 +557,7 @@ const CharacterDetail: React.FC = () => {
               background: '#282828',
               borderRadius: '8px'
             }}>
-              Not enough data yet<br/>
-              <span style={{ fontSize: '0.75rem' }}>(need 12+ games per matchup)</span>
+              No opponent with {MIN_GAMES}+ games is at 50% or better
             </div>
           )}
         </div>
@@ -763,11 +590,11 @@ const CharacterDetail: React.FC = () => {
             borderRadius: '6px',
             textAlign: 'center'
           }}>
-            Minimum 12 games required
+            At least {MIN_GAMES} games, under 50%
           </div>
-          {data.worst_matchups.filter(m => m.games >= 12).length > 0 ? (
+          {data.worst_matchups.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              {data.worst_matchups.filter(m => m.games >= 12).slice(0, 5).map((matchup) => (
+              {data.worst_matchups.map((matchup) => (
                 <div key={matchup.opponent} style={{
                   background: '#282828',
                   borderRadius: '8px',
@@ -813,8 +640,7 @@ const CharacterDetail: React.FC = () => {
               background: '#282828',
               borderRadius: '8px'
             }}>
-              Not enough data yet<br/>
-              <span style={{ fontSize: '0.75rem' }}>(need 12+ games per matchup)</span>
+              No opponent with {MIN_GAMES}+ games is under 50%
             </div>
           )}
         </div>

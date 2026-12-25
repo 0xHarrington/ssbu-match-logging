@@ -20,6 +20,7 @@ import type {
   VisionPendingMatch,
 } from '../types';
 import type { MatchPercents, StockSummary } from '../capture/percentTimeline';
+import { decodeGameLog, type GameLogPayload } from '../charts/gameLog';
 
 /** Thrown for any non-2xx response or network failure. */
 export class ApiError extends Error {
@@ -112,13 +113,8 @@ export const getAllTimeStats = () =>
 
 export const getHeadToHead = () => request<HeadToHeadStats>('/api/head_to_head_stats');
 
-export const getWinRateTimeline = (username: string) =>
-  request<{
-    success: boolean;
-    data: { game_numbers: number[]; win_rates: number[]; date_ranges: string[] };
-    total_games: number;
-    windows: number;
-  }>(`/api/users/${encodeURIComponent(username)}/win-rate-timeline`);
+/** Every logged game, oldest first: the data behind the charts. */
+export const getGameLog = () => request<GameLogPayload>('/api/game_log').then(decodeGameLog);
 
 // --- Mutations ------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 // Characterization + regression tests for the Session screens' formatting
 // helpers. Pure functions, no DOM/network — plain vitest.
 import { describe, it, expect } from 'vitest';
-import { matchTime, formatDuration, sessionDisplayName, stocksLabel, parseStocks } from './format';
+import { clockTime, matchTime, formatDuration, sessionDisplayName, stocksLabel, parseStocks } from './format';
 import { sessionLead } from './palette';
 
 describe('matchTime', () => {
@@ -114,5 +114,14 @@ describe('stocksLabel', () => {
 
   it('renders an em dash for non-numeric strings', () => {
     expect(stocksLabel('abc')).toBe('–');
+  });
+});
+
+describe('clockTime', () => {
+  it('reads the logged wall clock in 12-hour time', () => {
+    expect(clockTime('2026-12-23 21:05:18')).toBe('9:05pm');
+    expect(clockTime('2026-12-24 00:36:03')).toBe('12:36am');
+    expect(clockTime('2026-12-24 12:00:00')).toBe('12:00pm');
+    expect(clockTime('unknown')).toBe('unknown');
   });
 });

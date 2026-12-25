@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import CharacterDisplay from './components/CharacterDisplay';
-import {
-  ActiveDot,
-  DitherHeatmap,
-  Line,
-  LineChart,
-  Tooltip,
-  XAxis,
-  YAxis,
-  type DitherColor,
-  type DitherHeatmapCell,
-} from './components/dither';
+import { WithGames, useGameLog } from './charts/GameCharts';
+import { DayTimeGrid, HourlyRates } from './charts/TimeOfDay';
+import { MonthlyWinRate, RollingWinRate } from './charts/WinRateCharts';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
 import { copyImageToClipboard, downloadBlob, renderNodeToPng } from './lib/imageExport';
@@ -76,39 +68,7 @@ interface TearsheetData {
   worst_matchups: Matchup[];
 }
 
-interface TimelineData {
-  success: boolean;
-  data?: {
-    game_numbers: number[];
-    win_rates: number[];
-    date_ranges?: string[];
-  };
-  game_numbers?: number[];
-  win_rates?: number[];
-  date_ranges?: string[];
-}
-
-interface HeatmapDataPoint {
-  hour: number;
-  day: number;
-  win_rate: number;
-  game_count: number;
-}
-
-interface HeatmapData {
-  success: boolean;
-  data: HeatmapDataPoint[];
-  total_games: number;
-}
-
-interface TimelineRow {
-  game: string;
-  label: string;
-  winRate: number;
-}
-
 const PLAYER_HEX: Record<Player, string> = { Shayne: '#fe8019', Matt: '#b8bb26' };
-const PLAYER_DITHER: Record<Player, DitherColor> = { Shayne: 'orange', Matt: 'green' };
 
 function PlayerTearsheet() {
   const [searchParams] = useSearchParams();
@@ -118,40 +78,28 @@ function PlayerTearsheet() {
   const username: Player = param === 'shayne' ? 'Shayne' : param === 'matt' ? 'Matt' : home;
   
   const [data, setData] = useState<TearsheetData | null>(null);
-  const [timelineData, setTimelineData] = useState<TimelineData | null>(null);
-  const [heatmapData, setHeatmapData] = useState<HeatmapData | null>(null);
+  const log = useGameLog();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const tearsheetRef = useRef<HTMLDivElement>(null);
 
-  // Determine player colors (hex for text styling, palette name for charts)
   const playerColor = PLAYER_HEX[username];
   const opponentColor = PLAYER_HEX[username === 'Shayne' ? 'Matt' : 'Shayne'];
-  const playerChartColor: DitherColor = PLAYER_DITHER[username];
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [tearsheetRes, timelineRes, heatmapRes] = await Promise.all([
-        fetch(`/api/users/${username}/tearsheet`),
-        fetch(`/api/users/${username}/win-rate-timeline`),
-        fetch(`/api/users/${username}/heatmap`)
-      ]);
-      
+      const tearsheetRes = await fetch(`/api/users/${username}/tearsheet`);
       const tearsheetResult = await tearsheetRes.json();
-      const timelineResult = await timelineRes.json();
-      const heatmapResult = await heatmapRes.json();
-      
+
       if (!tearsheetResult.success) {
         throw new Error(tearsheetResult.message || 'Failed to load player stats');
       }
       
       setData(tearsheetResult);
-      if (timelineResult.success) setTimelineData(timelineResult);
-      if (heatmapResult.success) setHeatmapData(heatmapResult);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load player stats');
     } finally {
@@ -162,26 +110,6 @@ function PlayerTearsheet() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
-
-  // Chart data — dither-kit rows (handle both nested and flat timeline shapes)
-  const timelineInfo = timelineData?.data ?? timelineData;
-  const timelineRows: TimelineRow[] =
-    timelineInfo?.game_numbers && timelineInfo.win_rates
-      ? timelineInfo.game_numbers.map((n, i) => ({
-          game: `${n}`,
-          label: timelineInfo.date_ranges?.[i] ?? `Window ${n}`,
-          winRate: timelineInfo.win_rates?.[i] ?? 0,
-        }))
-      : [];
-
-  const heatmapCells: DitherHeatmapCell[] = Array.isArray(heatmapData?.data)
-    ? heatmapData.data.map(point => ({
-        day: point.day,
-        hour: point.hour,
-        winRate: point.game_count === 0 ? null : point.win_rate,
-        games: point.game_count,
-      }))
-    : [];
 
   const generatePNG = async () => {
     if (!tearsheetRef.current) return;
@@ -610,66 +538,35 @@ function PlayerTearsheet() {
           </div>
         </div>
 
-        {/* Win Rate Trend */}
-        <div style={{ marginBottom: '2rem' }}>
-          <h3 style={{ 
-            fontSize: '1.2rem', 
-            marginBottom: '1rem', 
-            color: '#fbf1c7',
-            fontWeight: 'bold'
-          }}>
-            📈 Win Rate Trend
-          </h3>
-          <div
-            style={{
-              width: '100%',
-              height: '280px',
-              background: '#1d2021',
-              borderRadius: '12px',
-              border: '1px solid #3c3836',
-              padding: '1rem'
-            }}
-          >
-            <LineChart
-              data={timelineRows}
-              config={{ winRate: { label: '20-Game Win Rate', color: playerChartColor } }}
+        {/* Win rate over time, then time of day */}
+        {[
+          { title: '📈 Win Rate, Rolling 100 Games', Chart: RollingWinRate },
+          { title: '📅 Win Rate by Month', Chart: MonthlyWinRate },
+          { title: '🌙 By Night and Time', Chart: DayTimeGrid },
+          { title: '🕘 By Hour', Chart: HourlyRates },
+        ].map(({ title, Chart }) => (
+          <div key={title} style={{ marginBottom: '2rem' }}>
+            <h3 style={{ 
+              fontSize: '1.2rem', 
+              marginBottom: '1rem', 
+              color: '#fbf1c7',
+              fontWeight: 'bold'
+            }}>
+              {title}
+            </h3>
+            <div
+              style={{
+                width: '100%',
+                background: '#1b1817',
+                borderRadius: '12px',
+                border: '1px solid #3c3836',
+                padding: '1rem'
+              }}
             >
-              <XAxis dataKey="game" />
-              <YAxis tickFormatter={(value) => `${value}%`} />
-              <Tooltip
-                labelKey="label"
-                valueFormatter={(value) => `${value.toFixed(1)}%`}
-              />
-              <Line dataKey="winRate" variant="gradient">
-                <ActiveDot variant="colored-border" />
-              </Line>
-            </LineChart>
+              <WithGames log={log}>{(games) => <Chart games={games} player={username} />}</WithGames>
+            </div>
           </div>
-        </div>
-
-        {/* Performance Heatmap */}
-        <div style={{ marginBottom: '2rem' }}>
-          <h3 style={{ 
-            fontSize: '1.2rem', 
-            marginBottom: '1rem', 
-            color: '#fbf1c7',
-            fontWeight: 'bold'
-          }}>
-            🔥 Performance Heatmap
-          </h3>
-          <div
-            style={{
-              width: '100%',
-              height: '320px',
-              background: '#1d2021',
-              borderRadius: '12px',
-              border: '1px solid #3c3836',
-              padding: '1rem'
-            }}
-          >
-            <DitherHeatmap cells={heatmapCells} height={280} metricLabel="win rate" />
-          </div>
-        </div>
+        ))}
 
         {/* Top Characters */}
         {data.character_usage.length > 0 && (

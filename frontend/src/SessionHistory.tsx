@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart, Bar, XAxis, YAxis, Legend, Tooltip } from './components/dither';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { PageColumn, PageHeader, SectionTitle, Card, StatTile } from './components/ui';
 import { SplitBar } from './session/components/bars';
 import { formatDuration, sessionDisplayName } from './session/format';
 import type { Player } from './types';
 import { useViewer } from './viewer';
+import { SessionCalendar, SessionMargins } from './charts/Sessions';
 
 interface Session {
   session_id: string;
@@ -18,27 +18,9 @@ interface Session {
   duration_minutes: number;
 }
 
-interface TimelineData {
-  session_id: string;
-  date: string;
-  datetime: string;
-  games: number;
-  shayne_wins: number;
-  matt_wins: number;
-  duration_minutes: number;
-}
-
-interface ActivityChartRow {
-  date: string;
-  shayne_wins: number;
-  matt_wins: number;
-}
-
-// Home/away lookups over the fixed-name session payloads. Colors and bar
-// styles follow the player; order follows the viewer (home first).
+// Home/away lookups over the fixed-name session payloads. Colors follow
+// the player; order follows the viewer (home first).
 const WIN_KEY = { Shayne: 'shayne_wins', Matt: 'matt_wins' } as const satisfies Record<Player, string>;
-const DITHER = { Shayne: 'orange', Matt: 'green' } as const satisfies Record<Player, string>;
-const BAR_VARIANT = { Shayne: 'hatched', Matt: 'gradient' } as const satisfies Record<Player, string>;
 const CSS_COLOR: Record<Player, string> = { Shayne: 'var(--shayne)', Matt: 'var(--matt)' };
 
 function SessionHistory() {
@@ -47,11 +29,9 @@ function SessionHistory() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filterMinGames, setFilterMinGames] = useState(0);
-  const [timelineData, setTimelineData] = useState<TimelineData[]>([]);
 
   useEffect(() => {
     fetchSessions();
-    fetchTimeline();
   }, []);
 
   const fetchSessions = async () => {
@@ -70,19 +50,6 @@ function SessionHistory() {
       setError(err instanceof Error ? err.message : 'Failed to load sessions');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchTimeline = async () => {
-    try {
-      const res = await fetch('/api/sessions/timeline');
-      const data = await res.json();
-
-      if (data.success && data.data) {
-        setTimelineData(data.data);
-      }
-    } catch (err) {
-      console.error('Error fetching timeline:', err);
     }
   };
 
@@ -112,13 +79,6 @@ function SessionHistory() {
     sessions.length > 0
       ? Math.round(sessions.reduce((sum, s) => sum + s.duration_minutes, 0) / sessions.length)
       : 0;
-
-  // Timeline chart rows: one bar pair per session, stacked so total height = games played
-  const activityChartData: ActivityChartRow[] = timelineData.map((d) => ({
-    date: new Date(d.datetime).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-    shayne_wins: d.shayne_wins,
-    matt_wins: d.matt_wins,
-  }));
 
   if (loading) return <LoadingState label="Loading sessions…" />;
   if (error) return <ErrorState message={error} onRetry={fetchSessions} />;
@@ -156,28 +116,18 @@ function SessionHistory() {
         <StatTile caps value={formatDuration(avgDuration)} label="Avg duration" color="var(--purple)" />
       </div>
 
-      {/* activity over time */}
-      {timelineData.length > 0 && (
-        <Card>
-          <SectionTitle hint={`${home} / ${away}`}>Session activity over time</SectionTitle>
-          <div style={{ height: 260, width: '100%' }}>
-            <BarChart
-              data={activityChartData}
-              config={{
-                [WIN_KEY[home]]: { label: `${home} wins`, color: DITHER[home] },
-                [WIN_KEY[away]]: { label: `${away} wins`, color: DITHER[away] },
-              }}
-              stackType="stacked"
-            >
-              <XAxis dataKey="date" />
-              <YAxis />
-              <Legend isClickable />
-              <Tooltip labelKey="date" />
-              <Bar dataKey={WIN_KEY[home]} variant={BAR_VARIANT[home]} />
-              <Bar dataKey={WIN_KEY[away]} variant={BAR_VARIANT[away]} />
-            </BarChart>
-          </div>
-        </Card>
+      {/* every night, and every session's margin */}
+      {sessions.length > 0 && (
+        <>
+          <Card>
+            <SectionTitle hint="who won each night">Session calendar</SectionTitle>
+            <SessionCalendar sessions={sessions} />
+          </Card>
+          <Card>
+            <SectionTitle hint={`${home}'s wins minus ${away}'s`}>Margin per session</SectionTitle>
+            <SessionMargins sessions={sessions} />
+          </Card>
+        </>
       )}
 
       {/* filter bar */}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { shownRate } from './charts/scales';
 
 interface Session {
   session_id: string;
@@ -330,15 +331,15 @@ function SessionComparison() {
             )}
             {renderComparisonCard(
               'Shayne Win Rate',
-              `${((session1Stats.shayne_wins / session1Stats.total_games) * 100).toFixed(1)}%`,
-              `${((session2Stats.shayne_wins / session2Stats.total_games) * 100).toFixed(1)}%`,
+              shownRate(session1Stats.shayne_wins, session1Stats.total_games, 1) ?? '–',
+              shownRate(session2Stats.shayne_wins, session2Stats.total_games, 1) ?? '–',
               '#fe8019',
               '#fe8019'
             )}
             {renderComparisonCard(
               'Matt Win Rate',
-              `${((session1Stats.matt_wins / session1Stats.total_games) * 100).toFixed(1)}%`,
-              `${((session2Stats.matt_wins / session2Stats.total_games) * 100).toFixed(1)}%`,
+              shownRate(session1Stats.matt_wins, session1Stats.total_games, 1) ?? '–',
+              shownRate(session2Stats.matt_wins, session2Stats.total_games, 1) ?? '–',
               '#b8bb26',
               '#b8bb26'
             )}
