@@ -7,6 +7,7 @@ import { getAllTimeStats } from '../../lib/api';
 import { parseStocks } from '../format';
 import { PLAYER_COLOR_VAR } from '../palette';
 import { useViewer } from '../../viewer';
+import { shownRate } from '../../charts/scales';
 import type { LiveSession } from '../../hooks/useLiveSession';
 import type { AllTimeStats, Player } from '../../types';
 
@@ -72,7 +73,7 @@ export default function TapeHero({ live }: { live: LiveSession }) {
   // Left column is the home (logged-in) player.
   const rows: TapeRow[] = [
     { label: 'this session', left: String(sessionWins(home)), right: String(sessionWins(away)) },
-    { label: 'win rate', left: `${Math.round((sessionWins(home) / total) * 100)}%`, right: `${Math.round((sessionWins(away) / total) * 100)}%` },
+    { label: 'win rate', left: shownRate(sessionWins(home), total) ?? '—', right: shownRate(sessionWins(away), total) ?? '—' },
     { label: 'avg stocks', left: avgStocksWhenWinning(live, home), right: avgStocksWhenWinning(live, away) },
     { label: 'best run', left: bestRun(live, home), right: bestRun(live, away) },
     { label: 'all-time', left: allTimeWins(home), right: allTimeWins(away) },

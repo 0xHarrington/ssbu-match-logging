@@ -7,6 +7,14 @@ export function matchTime(datetime: string): string {
   return m ? `${m[1]}:${m[2]}` : datetime;
 }
 
+/** "2025-12-11 21:05:18" -> "9:05pm". Falls back to the raw string on parse fail. */
+export function clockTime(datetime: string): string {
+  const m = /\b(\d{2}):(\d{2})/.exec(datetime);
+  if (!m) return datetime;
+  const hour = Number(m[1]);
+  return `${hour % 12 || 12}:${m[2]}${hour < 12 ? 'am' : 'pm'}`;
+}
+
 /** Minutes -> "1h 04m" / "52m". */
 export function formatDuration(minutes: number): string {
   if (!minutes || minutes < 1) return '0m';

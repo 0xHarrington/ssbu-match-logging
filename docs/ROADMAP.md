@@ -9,7 +9,7 @@
 27 API handlers — count with `grep -c '@app.route' backend/app.py`; 30 decorators,
 since 3 handlers each answer two routes: `/log_game`+`/api/log_game`,
 `/matchup_stats`+`/api/matchup_stats`, and the SPA catch-all pair) + React 19/Vite
-frontend (dither-kit charts, Gruvbox theme). Mature analytics,
+frontend (hand-drawn SVG charts, Gruvbox theme). Mature analytics,
 ~~zero tests~~ → first pytest suite landed 2026-07-14 (`backend/tests/`), seed of
 the P2 characterization harness, two-player assumption baked into the CSV schema
 itself (`shayne_character` / `matt_character` columns).
@@ -131,7 +131,7 @@ well-designed; implement it in SQLite first. Auth decision gate:
 managed-Postgres pull is strong. Guest-opponent + invite-token flow per
 LAUNCH.md. Migrate both pairs' volumes into rivalries; retire the per-pair apps.
 
-### P4 — UX overhaul + dither-kit (see §4–5)
+### P4 — UX overhaul + charts (see §4–5)
 
 ### P5 — Auto-logging companion (see §6) — V0 is independent of P2 (no schema change); planned in `plans/010`
 
@@ -172,6 +172,8 @@ elevated with a Space Grotesk / IBM Plex Mono type system.
   sticky stage in one tap. **Empty states** for new sessions shipped (desktop +
   mobile).
 
+> Charts named below were replaced on 2026-12-25; see §5.
+
 **Interior-page reskin SHIPPED 2026-07-14** (second design handoff): the five
 interior pages were rebuilt in the redesign's visual language, reusing a set of
 shared page primitives (`components/ui.tsx`: PageColumn, PageHeader, SectionTitle,
@@ -198,50 +200,29 @@ Remaining UX backlog, ordered by leverage-per-effort:
    the remaining `no-explicit-any` warnings, then re-promote that ESLint rule
    to `error` (`frontend/eslint.config.js`).
 
-## 5. Dither-kit adoption — SHIPPED 2026-07-14
+## 5. Charts — dither-kit removed 2026-12-25
 
-Fully adopted (no pilot): the kit is vendored at `frontend/src/components/dither/`
-(MIT, upstream commit `9fb0b14`) with Tailwind utilities replaced by a scoped
-`dither.css`, the palette retuned to Gruvbox seeds (orange=Shayne, green=Matt,
-+ new yellow/aqua), and `cn()`/`process.env` adapted for a no-Tailwind Vite app.
-All 14 chart mounts across 8 pages converted; the three day×hour heatmaps use a
-local `DitherHeatmap` extension built on the kit's Bayer primitives. ECharts is
-removed: total JS ~1.6 MB → ~0.8 MB. Notable conversion calls: SessionHistory's
-rolling-average line became a stacked win-split bar; win-rate-bucket bar colors
-collapsed to single-series blue; markLines dropped (no primitive).
+dither-kit was adopted on 2026-07-14 and removed on 2026-12-25: the texture didn't
+suit line plots and pulled attention from the numbers. ECharts did not come back.
+`frontend/src/charts/` draws plain SVG at the measured width, with no chart library.
 
-Original plan follows for reference:
-
-### (superseded) adoption plan
-
-[dither-kit](https://www.tripwire.sh/dither-kit) (Boring Software Inc): dithered
-retro-aesthetic charts on a tiny canvas engine — area/sparkline, line, bar
-(grouped/stacked), pie/donut, radar — Recharts-style JSX API, bloom/hatch/sparkle
-effects. The pixel-art dither aesthetic is a *better* fit for a Smash tracker
-than stock ECharts, and pairs naturally with Gruvbox.
-
-**Integration reality check:** distributed via the shadcn registry and expects
-Tailwind + shadcn conventions; also depends on `motion` and `d3` utilities. This
-repo has neither Tailwind nor shadcn. Path: vendor the components (`npx shadcn add
-Boring-Software-Inc/dither-kit/<chart>` in a scratch project, copy into
-`src/components/dither/`, replace Tailwind classes with CSS-variable styles),
-add `motion` + `d3` deps. Verify license in the registry source before shipping.
-
-Chart-by-chart mapping (from the survey's full inventory):
-
-| Current chart | Where | dither-kit target |
-|---|---|---|
-| Monthly activity bar | StatsPage | bar |
-| Char usage + win-rate bars | CharacterAnalytics ×2, CharacterDetail ×3, UserStats (Chart.js) | bar |
-| Session char split pies | SessionStats, SessionDetail | pie/donut |
-| Win-rate timelines | UserStats, PlayerTearsheet, CharacterDetail | area (gradient) / sparkline |
-| Session activity bar+line | SessionHistory | bar + line |
-| Matchup radar | CharacterDetail | radar |
-| Day×hour heatmaps ×3 | UserStats, PlayerTearsheet, PerformanceHeatmap | **no dither-kit equivalent** — keep ECharts short-term; long-term a ~100-line custom canvas heatmap with ordered dithering matches the aesthetic and lets ECharts (~1 MB) leave the bundle |
-| Home win-donut (80px) | SessionStats | donut or leave |
-
-**Pilot:** convert StatsPage + one tearsheet behind the P4 branch; if the
-aesthetic lands, sweep the rest and drop both chart deps.
+- **Data:** one endpoint, `/api/game_log`, returns every game in compact columns
+  (about 19 KB gzipped for 3,900 games). All grouping is tested TypeScript in
+  `stats.ts` and `overTime.ts`.
+- **Uncertainty:** win rates carry a 95% range, and notes say when a difference
+  isn't clear.
+- **25-game minimum:** nothing shows or is ranked by a win rate under 25 games
+  (`MIN_RATE_GAMES` in the backend, `MIN_GAMES` in the frontend; keep them equal).
+- **Nights** run 6am to 6am, so games after midnight count with the evening before.
+- **Colours:** Shayne's chart fill is `#d65d0e`, darker than the `#fe8019` used for
+  text, because the lighter orange is hard to tell from Matt's green for
+  colour-blind readers.
+- **Tearsheet PNGs:** charts on `PlayerTearsheet` must use literal colours and no
+  `<image>` icons, because html2canvas renders SVG without the page's CSS.
+- **Known data gap:** about 220 games from Oct–Nov 2025 have a unix timestamp in the
+  `stage` column. `/api/game_log` treats them as `No Stage`; the CSV is unchanged.
+- **Unused endpoints:** the timeline and heatmap routes (per user, per character, and
+  `/api/sessions/timeline`) have no frontend caller now and can go in a backend cleanup.
 
 ## 6. Auto-logging: hands-free capture with VLM extraction (P5 design)
 
@@ -312,6 +293,6 @@ doesn't expose. The damage time series captures most of the analytical value.
 1. Fly app name / eventual domain (`smashlog.gg`-class question from LAUNCH.md).
 2. P3 auth: Authlib-on-Fly (single service) vs Supabase (managed auth+Postgres)?
 3. Scale-to-zero (default, ~$0 idle) vs always-warm (~$3–4/mo, no cold start)?
-4. Dither-kit pilot scope: StatsPage-only first, or commit to the full sweep?
+4. ~~Dither-kit pilot scope~~ **Closed 2026-12-25:** dither-kit removed (§5).
 5. ~~Auto-logging M0/M1 priority~~ **Decided 2026-07-17:** V0 (VLM capture,
    `plans/010`) proceeds independently of P2/P3 — no schema change, no pairing.

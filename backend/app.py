@@ -21,6 +21,7 @@ from percent_timelines import (  # noqa: E402
     PercentStore,
     create_percent_blueprint,
 )
+from routes_charts import bp as charts_bp  # noqa: E402
 from routes_matches import bp as matches_bp  # noqa: E402
 from routes_players import bp as players_bp  # noqa: E402
 from routes_sessions import bp as sessions_bp  # noqa: E402
@@ -47,6 +48,7 @@ app.register_blueprint(vision_service.blueprint)
 app.register_blueprint(create_percent_blueprint(percent_store))
 
 app.register_blueprint(auth_bp)
+app.register_blueprint(charts_bp)
 app.register_blueprint(matches_bp)
 app.register_blueprint(players_bp)
 app.register_blueprint(sessions_bp)

@@ -4,20 +4,14 @@ import styles from './UserStats.module.css';
 import CharacterDisplay from '../CharacterDisplay';
 import { LoadingState, ErrorState } from '../Feedback';
 import { stageImages } from '../../lib/stages';
-import {
-  ActiveDot,
-  Bar,
-  BarChart,
-  DitherHeatmap,
-  Legend,
-  Line,
-  LineChart,
-  Tooltip,
-  XAxis,
-  YAxis,
-  type DitherColor,
-  type DitherHeatmapCell,
-} from '../dither';
+import type { Player } from '../../types';
+import { Card, SectionTitle } from '../ui';
+import { WithGames, useGameLog } from '../../charts/GameCharts';
+import { FighterList } from '../../charts/RateRows';
+import { DayTimeGrid, HourlyRates } from '../../charts/TimeOfDay';
+import { MonthlyWinRate, RollingWinRate } from '../../charts/WinRateCharts';
+import { fighterOf } from '../../charts/gameLog';
+import { shownRate } from '../../charts/scales';
 
 interface CharacterStats {
   character: string;
@@ -60,102 +54,16 @@ interface UserStatsData {
   mostFacedCharacters: MostFacedCharacter[];
 }
 
-interface TimelineInfo {
-  game_numbers: number[];
-  win_rates: number[];
-  date_ranges?: string[];
-}
+const CHART_PAIR: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))',
+  gap: '1rem',
+  marginBottom: '1rem',
+};
 
-interface HeatmapPoint {
-  hour: number;
-  day: number;
-  win_rate: number;
-  game_count: number;
-}
-
-interface TimelineRow {
-  game: string;
-  label: string;
-  winRate: number;
-}
-
-interface CharacterRow {
-  character: string;
-  winRate: number;
-  usage: number;
-}
-
-// Seeded random number generator for consistent simulated data
-function seededRandom(seed: number) {
-  let value = seed;
-  return function() {
-    value = (value * 9301 + 49297) % 233280;
-    return value / 233280;
-  };
-}
-
-// Simulated fallback timeline that trends around the overall win rate
-function buildSimulatedTimeline(
-  seed: number,
-  totalGames: number,
-  overallWinRate: number
-): TimelineRow[] {
-  const random = seededRandom(seed);
-  const numPoints = Math.min(100, Math.floor(totalGames / 20));
-  const rows: TimelineRow[] = [];
-  let currentValue = overallWinRate + (random() - 0.5) * 20;
-
-  for (let i = 0; i < numPoints; i++) {
-    // Add some randomness but keep it smooth
-    const change = (random() - 0.5) * 15;
-    currentValue = Math.max(20, Math.min(80, currentValue + change));
-
-    // Gradually pull towards overall win rate for realism
-    currentValue = currentValue * 0.92 + overallWinRate * 0.08;
-
-    rows.push({
-      game: `${i + 1}`,
-      label: `Window ${i + 1}`,
-      winRate: parseFloat(currentValue.toFixed(1)),
-    });
-  }
-
-  return rows;
-}
-
-// Simulated fallback heatmap with realistic gaming patterns (evening-heavy)
-function buildSimulatedHeatmapCells(seed: number): DitherHeatmapCell[] {
-  const random = seededRandom(seed);
-  const cells: DitherHeatmapCell[] = [];
-
-  for (let d = 0; d < 7; d++) {
-    for (let h = 0; h < 24; h++) {
-      let baseValue = random() * 40;
-      let gameCount = Math.floor(random() * 5);
-
-      if (h >= 18 && h <= 23) {
-        baseValue += 40; // Evening boost
-        gameCount += Math.floor(random() * 20) + 5;
-      } else if (h >= 12 && h < 18) {
-        baseValue += 20; // Afternoon boost
-        gameCount += Math.floor(random() * 10) + 2;
-      } else if (h >= 0 && h < 6) {
-        baseValue -= 20; // Late night penalty
-        gameCount = Math.floor(random() * 3);
-      }
-
-      const winRate = Math.max(0, Math.min(100, baseValue + random() * 30));
-      cells.push({
-        day: d,
-        hour: h,
-        winRate: gameCount === 0 ? null : Math.round(winRate),
-        games: gameCount,
-      });
-    }
-  }
-
-  return cells;
-}
+/** "1 win", "2 wins", "3 losses" */
+const streakLabel = (count: number, type: 'win' | 'loss' | null): string =>
+  type === null ? 'none' : `${count} ${count === 1 ? type : type === 'win' ? 'wins' : 'losses'}`;
 
 export const UserStats: React.FC = () => {
   const { username: rawUsername = '' } = useParams<{ username: string }>();
@@ -166,11 +74,8 @@ export const UserStats: React.FC = () => {
   const [stats, setStats] = useState<UserStatsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [heatmapData, setHeatmapData] = useState<HeatmapPoint[] | null>(null);
-  const [usingSimulatedData, setUsingSimulatedData] = useState(false);
   const [selectedCharacter, setSelectedCharacter] = useState<string | null>(null);
-  const [timelineData, setTimelineData] = useState<TimelineInfo | null>(null);
-  const [usingSimulatedTimeline, setUsingSimulatedTimeline] = useState(false);
+  const log = useGameLog();
 
   const fetchStats = useCallback(async () => {
     if (!username) {
@@ -199,64 +104,6 @@ export const UserStats: React.FC = () => {
     fetchStats();
   }, [fetchStats]);
 
-  // Fetch timeline data
-  useEffect(() => {
-    if (!username) return;
-
-    const fetchTimelineData = async () => {
-      try {
-        const response = await fetch(`/api/users/${username}/win-rate-timeline`);
-        if (!response.ok) {
-          throw new Error('Failed to fetch timeline data');
-        }
-        const result = await response.json();
-        
-        if (result.success && result.data) {
-          setTimelineData(result.data);
-          setUsingSimulatedTimeline(false);
-        } else {
-          setUsingSimulatedTimeline(true);
-        }
-      } catch (err) {
-        console.error('Error fetching timeline data:', err);
-        setUsingSimulatedTimeline(true);
-      }
-    };
-
-    fetchTimelineData();
-  }, [username]);
-
-  // Fetch heatmap data
-  useEffect(() => {
-    if (!username) return;
-
-    const fetchHeatmapData = async () => {
-      try {
-        const url = selectedCharacter 
-          ? `/api/users/${username}/heatmap?character=${encodeURIComponent(selectedCharacter)}`
-          : `/api/users/${username}/heatmap`;
-        const response = await fetch(url);
-        if (!response.ok) {
-          throw new Error('Failed to fetch heatmap data');
-        }
-        const result = await response.json();
-        
-        if (result.success && result.data && result.data.length > 0) {
-          setHeatmapData(result.data);
-          setUsingSimulatedData(false);
-        } else {
-          // No real data available, use seeded random
-          setUsingSimulatedData(true);
-        }
-      } catch (err) {
-        console.error('Error fetching heatmap data:', err);
-        setUsingSimulatedData(true);
-      }
-    };
-
-    fetchHeatmapData();
-  }, [username, selectedCharacter]);
-
   // Early returns after all hooks
   if (loading) return <LoadingState label="Loading stats..." />;
   if (error) return <ErrorState message={error} onRetry={fetchStats} />;
@@ -266,48 +113,15 @@ export const UserStats: React.FC = () => {
   const winRateTrend = stats.recentPerformance.winRate - stats.overallWinRate;
   const trendDirection = winRateTrend >= 0 ? 'positive' : 'negative';
   
-  // Get most played character
+  // characterStats only holds fighters with enough games for a win rate.
   const mostPlayedChar = stats.characterStats[0];
-  const bestChar = stats.characterStats
-    .filter(char => char.totalGames >= 20) // Minimum 20 games for significance
-    .sort((a, b) => b.winRate - a.winRate)[0];
+  const bestChar = [...stats.characterStats].sort((a, b) => b.winRate - a.winRate)[0];
 
   const openPlayerTearsheet = () => {
     window.open(`/player-tearsheet?username=${username}`, '_blank');
   };
 
-  // Chart data — dither-kit rows
-  const playerColor: DitherColor = username === 'Shayne' ? 'orange' : 'green';
-  const playerHex = username === 'Shayne' ? '#fe8019' : '#b8bb26';
-
-  const timelineRows: TimelineRow[] =
-    timelineData && !usingSimulatedTimeline
-      ? timelineData.game_numbers.map((n, i) => ({
-          game: `${n}`,
-          label: timelineData.date_ranges?.[i] ?? `Window ${n}`,
-          winRate: timelineData.win_rates[i],
-        }))
-      : buildSimulatedTimeline(
-          (username?.charCodeAt(0) || 0) * 1000,
-          stats.totalGames,
-          stats.overallWinRate
-        );
-
-  const heatmapCells: DitherHeatmapCell[] =
-    heatmapData && !usingSimulatedData
-      ? heatmapData.map(point => ({
-          day: point.day,
-          hour: point.hour,
-          winRate: point.game_count === 0 ? null : point.win_rate,
-          games: point.game_count,
-        }))
-      : buildSimulatedHeatmapCells(username.charCodeAt(0) * 1000);
-
-  const characterRows: CharacterRow[] = stats.characterStats.map(stat => ({
-    character: stat.character,
-    winRate: stat.winRate,
-    usage: stats.totalGames > 0 ? (stat.totalGames / stats.totalGames) * 100 : 0,
-  }));
+  const player: Player = username === 'Shayne' ? 'Shayne' : 'Matt';
 
   return (
     <div className={styles['stats-container']}>
@@ -376,7 +190,7 @@ export const UserStats: React.FC = () => {
             <div className={styles['summary-item']} style={{ padding: '0.25rem' }}>
               <div className={styles['summary-label']} style={{ fontSize: '0.75rem', marginBottom: '0.3rem' }}>Streak</div>
               <div className={`${styles['summary-value']} ${styles[stats.currentStreak.type || '']}`} style={{ fontSize: '1.1rem' }}>
-                {stats.currentStreak.count} {stats.currentStreak.type}s
+                {streakLabel(stats.currentStreak.count, stats.currentStreak.type)}
                 <div className={styles['stat-subtitle']} style={{ fontSize: '0.75rem' }}>
                   Max: {stats.maxStreak.count}
                 </div>
@@ -406,50 +220,32 @@ export const UserStats: React.FC = () => {
         </div>
       </div>
 
-      {/* Performance Visualizations */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
-        <div className="card" style={{ padding: '1rem' }}>
-          <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem', color: '#fbf1c7' }}>
-            📈 Win Rate Trend
-            {usingSimulatedTimeline && (
-              <span style={{ fontSize: '0.7rem', color: '#fabd2f', marginLeft: '0.5rem', fontWeight: 'normal' }}>
-                ⚠️ Using simulated data
-              </span>
-            )}
-          </h3>
-          <div style={{ height: '220px', width: '100%' }}>
-            <LineChart
-              data={timelineRows}
-              config={{ winRate: { label: '20-Game Win Rate', color: playerColor } }}
-            >
-              <XAxis dataKey="game" />
-              <YAxis tickFormatter={(value) => `${value}%`} />
-              <Tooltip
-                labelKey="label"
-                valueFormatter={(value) => `${value.toFixed(1)}%`}
-              />
-              <Line dataKey="winRate" variant="gradient">
-                <ActiveDot variant="colored-border" />
-              </Line>
-            </LineChart>
-          </div>
-        </div>
-        <div className="card" style={{ padding: '1rem' }}>
-          <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem', color: '#fbf1c7' }}>
-            🔥 Performance Heatmap (24hr)
-            {usingSimulatedData && (
-              <span style={{ fontSize: '0.7rem', color: '#fabd2f', marginLeft: '0.5rem', fontWeight: 'normal' }}>
-                ⚠️ Using simulated data
-              </span>
-            )}
-          </h3>
-          <div style={{ fontSize: '0.7rem', color: '#a89984', marginBottom: '0.5rem', display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-            <span>Color = Win Rate (🔴 Low → 🟢 High)</span>
-            <span>Density = Games Played (Sparser = Fewer, Denser = More)</span>
-          </div>
-          <div style={{ width: '100%' }}>
-            <DitherHeatmap cells={heatmapCells} height={260} metricLabel="win rate" />
-          </div>
+      {/* Win rate over time */}
+      <div style={CHART_PAIR}>
+        <Card>
+          <SectionTitle hint="rolling 100 games">Win rate over time</SectionTitle>
+          <WithGames log={log}>{(games) => <RollingWinRate games={games} player={player} />}</WithGames>
+        </Card>
+        <Card>
+          <SectionTitle>Win rate by month</SectionTitle>
+          <WithGames log={log}>{(games) => <MonthlyWinRate games={games} player={player} />}</WithGames>
+        </Card>
+      </div>
+
+      {/* Time of day, for every fighter or one */}
+      <Card style={{ marginBottom: '1rem' }}>
+          <SectionTitle hint={selectedCharacter ?? 'all fighters'}>When {username} plays, and how it goes</SectionTitle>
+          <WithGames log={log}>
+            {(all) => {
+              const games = selectedCharacter ? all.filter((g) => fighterOf(g, player) === selectedCharacter) : all;
+              return (
+                <div style={{ ...CHART_PAIR, gap: 28, marginBottom: 0 }}>
+                  <div style={{ minWidth: 0 }}><DayTimeGrid games={games} player={player} /></div>
+                  <div style={{ minWidth: 0 }}><HourlyRates games={games} player={player} /></div>
+                </div>
+              );
+            }}
+          </WithGames>
           
           {/* Character Filter */}
           {stats && stats.characterStats && stats.characterStats.length > 0 && (
@@ -512,59 +308,15 @@ export const UserStats: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
-      </div>
+      </Card>
 
-      {/* Character & Stage Performance - Side by Side */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(450px, 1fr))', gap: '1rem' }}>
+      {/* Character & Stage Performance */}
+      <div style={{ display: 'grid', gap: '1rem' }}>
         {/* Character Performance */}
-        <div className="card" style={{ padding: '1rem' }}>
-          <h2 style={{ fontSize: '1.1rem', marginBottom: '0.75rem' }}>👊 Character Performance</h2>
-          <div style={{ height: '280px', marginBottom: '0.75rem' }}>
-            <BarChart
-              data={characterRows}
-              config={{
-                winRate: { label: 'Win Rate (%)', color: playerColor },
-                usage: { label: 'Usage (%)', color: 'blue' },
-              }}
-            >
-              <XAxis dataKey="character" />
-              <YAxis tickFormatter={(value) => `${value}%`} />
-              <Legend />
-              <Tooltip
-                labelKey="character"
-                valueFormatter={(value) => `${value.toFixed(1)}%`}
-              />
-              <Bar dataKey="winRate" variant="gradient" />
-              <Bar dataKey="usage" variant="gradient" />
-            </BarChart>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.5rem' }}>
-            {stats.characterStats.slice(0, 4).map((stat) => (
-              <div key={stat.character} style={{
-                background: '#32302f',
-                borderRadius: '6px',
-                padding: '0.5rem',
-                border: '1px solid #3c3836'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.3rem' }}>
-                  <CharacterDisplay character={stat.character} hideText={true} iconClassName={styles['character-icon']} />
-                  <h4 style={{ fontSize: '0.85rem', margin: 0 }}>{stat.character}</h4>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem' }}>
-                  <span style={{ color: '#a89984' }}>WR:</span>
-                  <span style={{ color: playerHex, fontWeight: 'bold' }}>
-                    {stat.winRate.toFixed(1)}%
-                  </span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem' }}>
-                  <span style={{ color: '#a89984' }}>Games:</span>
-                  <span style={{ color: '#ebdbb2' }}>{stat.totalGames}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <Card>
+          <SectionTitle hint="most played first">Fighters</SectionTitle>
+          <WithGames log={log}>{(games) => <FighterList games={games} player={player} />}</WithGames>
+        </Card>
 
         {/* Stage Performance */}
         <div className="card" style={{ padding: '1rem' }}>
@@ -680,9 +432,11 @@ export const UserStats: React.FC = () => {
                   <div style={{ fontSize: '0.7rem', color: '#a89984' }}>
                     {opponent.wins}W-{opponent.games - opponent.wins}L ({opponent.games} games)
                   </div>
-                  <div style={{ fontSize: '0.75rem', fontWeight: 'bold', color: opponent.wins / opponent.games >= 0.5 ? '#b8bb26' : '#fb4934' }}>
-                    {((opponent.wins / opponent.games) * 100).toFixed(0)}% WR
-                  </div>
+                  {shownRate(opponent.wins, opponent.games) && (
+                    <div style={{ fontSize: '0.75rem', fontWeight: 'bold', color: opponent.wins / opponent.games >= 0.5 ? '#b8bb26' : '#fb4934' }}>
+                      {shownRate(opponent.wins, opponent.games)} WR
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

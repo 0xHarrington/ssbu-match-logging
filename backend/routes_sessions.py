@@ -6,6 +6,7 @@ import pandas as pd
 from flask import Blueprint, jsonify
 
 from auth import canonical_player
+from game_data import MIN_RATE_GAMES
 from runtime import data_manager
 
 logger = logging.getLogger("app")
@@ -400,8 +401,10 @@ def get_matchup_matrix():
         # Sort by total games
         matchup_list.sort(key=lambda x: x["total_games"], reverse=True)
 
-        # Get best/worst matchups for each player (min 5 games)
-        qualified_matchups = [m for m in matchup_list if m["total_games"] >= 5]
+        # Get best/worst matchups for each player
+        qualified_matchups = [
+            m for m in matchup_list if m["total_games"] >= MIN_RATE_GAMES
+        ]
 
         best_matchups_shayne = sorted(
             qualified_matchups, key=lambda x: x["shayne_win_rate"], reverse=True
@@ -598,8 +601,10 @@ def get_user_tearsheet(username):
             character_usage = []
             for char in char_games.index:
                 games = int(char_games[char])
+                if games < MIN_RATE_GAMES:
+                    continue
                 wins = int(char_wins.get(char, 0))
-                win_rate = (wins / games) * 100 if games > 0 else 0
+                win_rate = (wins / games) * 100
 
                 character_usage.append(
                     {
@@ -626,8 +631,10 @@ def get_user_tearsheet(username):
         stage_stats = []
         for stage in stage_games.index:
             games = int(stage_games[stage])
+            if games < MIN_RATE_GAMES:
+                continue
             wins = int(stage_wins.get(stage, 0))
-            win_rate = (wins / games) * 100 if games > 0 else 0
+            win_rate = (wins / games) * 100
 
             stage_stats.append(
                 {
@@ -655,7 +662,7 @@ def get_user_tearsheet(username):
             losses = games - wins
             win_rate = (wins / games) * 100 if games > 0 else 0
 
-            if games >= 5:  # Only include matchups with 5+ games
+            if games >= MIN_RATE_GAMES:
                 matchup_stats.append(
                     {
                         "opponent_character": char,

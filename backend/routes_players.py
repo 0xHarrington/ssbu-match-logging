@@ -5,6 +5,7 @@ import pandas as pd
 from flask import Blueprint, jsonify, request
 
 from auth import canonical_player
+from game_data import MIN_RATE_GAMES
 from runtime import data_manager
 
 logger = logging.getLogger("app")
@@ -141,11 +142,20 @@ def get_character_stats(character):
             wins = all_matchups[opp]["wins"]
             all_matchups[opp]["win_rate"] = (wins / total * 100) if total > 0 else 0
 
-        sorted_matchups = sorted(
-            all_matchups.values(), key=lambda x: x["win_rate"], reverse=True
+        # The mirror is left out: it counts both sides, so it is always 50%.
+        ranked_matchups = sorted(
+            (
+                m
+                for opp, m in all_matchups.items()
+                if m["games"] >= MIN_RATE_GAMES and opp != character
+            ),
+            key=lambda x: x["win_rate"],
+            reverse=True,
         )
-        best_matchups = sorted_matchups[:5]
-        worst_matchups = sorted_matchups[-5:]
+        best_matchups = [m for m in ranked_matchups if m["win_rate"] >= 50][:5]
+        worst_matchups = [m for m in reversed(ranked_matchups) if m["win_rate"] < 50][
+            :5
+        ]
 
         # Stage performance
         stage_performance = []
@@ -164,7 +174,7 @@ def get_character_stats(character):
                 ]
             )
             total = len(stage_games)
-            if total >= 2:  # Minimum 2 games
+            if total >= MIN_RATE_GAMES:
                 stage_performance.append(
                     {
                         "stage": stage,
@@ -178,9 +188,9 @@ def get_character_stats(character):
             stage_performance, key=lambda x: x["win_rate"], reverse=True
         )
 
-        # Recent performance (last 20 games with this character)
+        # Recent performance (last MIN_RATE_GAMES games with this character)
         recent_games = character_games.sort_values("timestamp", ascending=False).head(
-            20
+            MIN_RATE_GAMES
         )
         recent_wins = len(
             recent_games[
@@ -357,8 +367,8 @@ def get_user_stats(username):
                 max_streak = current_streak
                 max_streak_type = current_streak_type
 
-        # Calculate recent performance (last 20 games)
-        recent_games = df.tail(20)
+        # Calculate recent performance (last MIN_RATE_GAMES games)
+        recent_games = df.tail(MIN_RATE_GAMES)
         recent_wins = len(recent_games[recent_games["winner"] == username])
         recent_win_rate = (
             (recent_wins / len(recent_games)) * 100 if len(recent_games) > 0 else 0
@@ -377,7 +387,7 @@ def get_user_stats(username):
                 wins = char_wins.get(char, 0)
                 win_rate = (wins / games) * 100 if games > 0 else 0
 
-                if games >= 10:  # Only include characters with 10+ games
+                if games >= MIN_RATE_GAMES:
                     character_stats.append(
                         {
                             "character": char,
@@ -404,7 +414,7 @@ def get_user_stats(username):
             losses = games - wins
             win_rate = (wins / games) * 100 if games > 0 else 0
 
-            if games >= 5:  # Only include stages with 5+ games
+            if games >= MIN_RATE_GAMES:
                 stage_stats.append(
                     {
                         "stage": stage,

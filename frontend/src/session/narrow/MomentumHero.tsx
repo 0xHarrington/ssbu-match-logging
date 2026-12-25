@@ -1,6 +1,6 @@
 // MomentumHero — the narrow-window session panel: win split + run pips, the
 // session-lead sparkline, and the recent match feed.
-import { LineChart, Line } from '../../components/dither';
+import { SessionLead } from '../../charts/Leads';
 import MatchRow from '../components/MatchRow';
 import { RunPips, SplitBar } from '../components/bars';
 import { sessionLead } from '../palette';
@@ -15,11 +15,8 @@ interface MomentumHeroProps {
 }
 
 export default function MomentumHero({ live, onSeeAll, onEditMatch }: MomentumHeroProps) {
-  const { home, away } = useViewer();
+  const { home } = useViewer();
   const { label: leadLabel, color: leadColor } = sessionLead(live.shayneWins, live.mattWins, home);
-  // Line needs >=2 points; pad a single-game session with a leading zero.
-  const series = live.momentum.length >= 2 ? live.momentum : [0, ...live.momentum];
-  const chartData = series.map((v, i) => ({ i, v }));
 
   return (
     <div style={{ animation: 'popIn 0.3s ease' }}>
@@ -32,18 +29,7 @@ export default function MomentumHero({ live, onSeeAll, onEditMatch }: MomentumHe
           <SplitBar shayne={live.shayneWins} matt={live.mattWins} height={8} radius={5} />
           <RunPips pips={live.runPips} />
         </div>
-        {/* Momentum is viewer-denominated: up = the logged-in player ahead. */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>
-          <span>{home.toUpperCase()}</span>
-        </div>
-        <div style={{ height: 74, width: '100%' }}>
-          <LineChart data={chartData} config={{ v: { label: 'Session lead', color: 'aqua' } }} interactive={false} animate={false} margins={{ top: 6, right: 4, bottom: 6, left: 4 }}>
-            <Line dataKey="v" variant="gradient" />
-          </LineChart>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>
-          <span>{away.toUpperCase()}</span>
-        </div>
+        <SessionLead leads={live.momentum} />
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <span style={{ fontSize: 11, color: 'var(--gray)', fontFamily: 'var(--font-mono)', letterSpacing: '0.5px' }}>

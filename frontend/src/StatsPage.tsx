@@ -1,19 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import CharacterDisplay from './components/CharacterDisplay';
-import { LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, DitherHeatmap, Grid, type DitherHeatmapCell } from './components/dither';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { PageColumn, PageHeader, SectionTitle, Card, GlowPanel, StatTile } from './components/ui';
 import { SplitBar } from './session/components/bars';
 import { useViewer } from './viewer';
+import { WithGames, useGameLog } from './charts/GameCharts';
+import { GamesByMonth } from './charts/GamesByMonth';
+import { RunningScore } from './charts/Leads';
+import { MatchupGrid, StockEndings } from './charts/Matchups';
+import { StageEdges, TiltCheck } from './charts/RateRows';
+import { DayTimeGrid, HourlyRates } from './charts/TimeOfDay';
+import { TugOfWar } from './charts/TugOfWar';
+import { MonthlyWinRate, RollingWinRate } from './charts/WinRateCharts';
+import { hasEnough } from './charts/minGames';
+import { shownRate } from './charts/scales';
 import type { Player } from './types';
 
 // ===== TYPE DEFINITIONS =====
-interface MonthlyActivityItem {
-  month: string;
-  games: number;
-}
-
 interface TopMatchup {
   shayne_character: string;
   matt_character: string;
@@ -33,7 +37,6 @@ interface StatsData {
   last_game_date: string | null;
   games_this_week: number;
   current_streak: { player: string; length: number } | null;
-  monthly_activity: MonthlyActivityItem[];
   top_matchups: TopMatchup[];
 }
 
@@ -80,25 +83,9 @@ interface HeadToHeadStats {
 }
 
 interface AdvancedMetrics {
-  two_stock_wins: {
-    shayne: { two_stock_wins: number; total_wins: number; two_stock_rate: number; of_all_games: number };
-    matt: { two_stock_wins: number; total_wins: number; two_stock_rate: number; of_all_games: number };
-  };
-  dominance_factor: {
-    shayne: { three_stock_wins: number; total_wins: number; dominance_rate: number; of_all_games: number };
-    matt: { three_stock_wins: number; total_wins: number; dominance_rate: number; of_all_games: number };
-  };
   consistency_score: {
     shayne: number;
     matt: number;
-  };
-  momentum_analysis: {
-    shayne: { win_after_win: number; win_after_loss: number };
-    matt: { win_after_win: number; win_after_loss: number };
-  };
-  close_game_record: {
-    shayne: { wins: number; total_wins: number; win_rate: number; of_all_games: number };
-    matt: { wins: number; total_wins: number; win_rate: number; of_all_games: number };
   };
 }
 
@@ -127,21 +114,6 @@ interface MatchupMatrix {
   };
 }
 
-interface UserStageStat {
-  stage: string;
-  winRate: number;
-  totalGames: number;
-  wins: number;
-  losses: number;
-}
-
-interface HeatmapCell {
-  hour: number;
-  day: number;
-  win_rate: number;
-  game_count: number;
-}
-
 // ===== VIEWER-RELATIVE HELPERS =====
 // The stats API is denominated in fixed player names (`shayne_wins`, `{shayne,
 // matt}`, …). The UI is denominated in home/away, so every read goes through
@@ -149,9 +121,6 @@ interface HeatmapCell {
 
 /** Player -> CSS custom property holding their brand color. */
 const CSS_COLOR: Record<Player, string> = { Shayne: 'var(--shayne)', Matt: 'var(--matt)' };
-
-/** Player -> dither-kit palette name (see components/dither/palette.ts). */
-const CHART_COLOR: Record<Player, 'orange' | 'green'> = { Shayne: 'orange', Matt: 'green' };
 
 /** Player -> the lowercased key the API uses in `{shayne, matt}` payloads. */
 const KEY: Record<Player, 'shayne' | 'matt'> = { Shayne: 'shayne', Matt: 'matt' };
@@ -165,38 +134,13 @@ const muChar = (mu: MatchupRow, p: Player): string =>
 const muRate = (mu: MatchupRow, p: Player): number =>
   p === 'Shayne' ? mu.shayne_win_rate : mu.matt_win_rate;
 
+const CHART_PAIR: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,400px),1fr))',
+  gap: 20,
+};
+
 const TOOLTIPS: Record<string, { title: string; body: React.ReactNode }> = {
-  close: {
-    title: '1-Stock Victory Percentages',
-    body: (
-      <>
-        <div style={{ marginBottom: '0.3rem' }}><span style={{ color: 'var(--blue)', fontWeight: 700 }}>First %:</span> of this player's wins, what % were 1-stock victories</div>
-        <div><span style={{ color: 'var(--blue)', fontWeight: 700 }}>Second %:</span> of all games, what % were 1-stock victories for this player</div>
-      </>
-    ),
-  },
-  two: {
-    title: '2-Stock Victory Percentages',
-    body: (
-      <>
-        <div style={{ marginBottom: '0.3rem' }}><span style={{ color: 'var(--blue)', fontWeight: 700 }}>First %:</span> of this player's wins, what % were 2-stock victories</div>
-        <div><span style={{ color: 'var(--blue)', fontWeight: 700 }}>Second %:</span> of all games, what % were 2-stock victories for this player</div>
-      </>
-    ),
-  },
-  three: {
-    title: '3-Stock Victory Percentages',
-    body: (
-      <>
-        <div style={{ marginBottom: '0.3rem' }}><span style={{ color: 'var(--blue)', fontWeight: 700 }}>First %:</span> of this player's wins, what % were 3-stock victories</div>
-        <div><span style={{ color: 'var(--blue)', fontWeight: 700 }}>Second %:</span> of all games, what % were 3-stock victories for this player</div>
-      </>
-    ),
-  },
-  momentum: {
-    title: 'Momentum',
-    body: 'The share of games won immediately after winning the previous game. Higher values mean a stronger ability to maintain winning streaks.',
-  },
   consistency: {
     title: 'Consistency',
     body: 'Win-rate volatility — the standard deviation of performance across rolling 20-game windows. Lower is steadier.',
@@ -211,27 +155,22 @@ const StatsPage: React.FC = () => {
   const [headToHead, setHeadToHead] = useState<HeadToHeadStats | null>(null);
   const [advancedMetrics, setAdvancedMetrics] = useState<AdvancedMetrics | null>(null);
   const [matchupMatrix, setMatchupMatrix] = useState<MatchupMatrix | null>(null);
-  const [stageStats, setStageStats] = useState<UserStageStat[]>([]);
-  const [heatmap, setHeatmap] = useState<HeatmapCell[]>([]);
-  const [winTimeline, setWinTimeline] = useState<number[]>([]);
   const [sessionCount, setSessionCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const log = useGameLog();
   const [activeTooltip, setActiveTooltip] = useState<string | null>(null);
 
   const fetchStats = React.useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [statsRes, charRes, h2hRes, advRes, matchupRes, userRes, heatRes, tlRes, sessRes] = await Promise.all([
+      const [statsRes, charRes, h2hRes, advRes, matchupRes, sessRes] = await Promise.all([
         fetch('/api/stats'),
         fetch('/api/character_win_rates'),
         fetch('/api/head_to_head_stats'),
         fetch('/api/advanced_metrics'),
         fetch('/api/matchup_matrix'),
-        fetch(`/api/users/${home}/stats`),
-        fetch(`/api/users/${home}/heatmap`),
-        fetch(`/api/users/${home}/win-rate-timeline`),
         fetch('/api/sessions'),
       ]);
 
@@ -240,9 +179,6 @@ const StatsPage: React.FC = () => {
       const h2hData = await h2hRes.json();
       const advData = await advRes.json();
       const matchupData = await matchupRes.json();
-      const userData = await userRes.json().catch(() => null);
-      const heatData = await heatRes.json().catch(() => null);
-      const tlData = await tlRes.json().catch(() => null);
       const sessData = await sessRes.json().catch(() => null);
 
       if (!statsData.success) throw new Error(statsData.message || 'Failed to load stats');
@@ -256,28 +192,17 @@ const StatsPage: React.FC = () => {
       setHeadToHead(h2hData);
       setAdvancedMetrics(advData);
       setMatchupMatrix(matchupData);
-      setStageStats(userData?.stageStats ?? []);
-      setHeatmap(heatData?.data ?? []);
-      setWinTimeline(tlData?.data?.win_rates ?? []);
       setSessionCount(sessData?.sessions?.length ?? 0);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load statistics');
     } finally {
       setLoading(false);
     }
-  }, [home]);
+  }, []);
 
   useEffect(() => {
     fetchStats();
   }, [fetchStats]);
-
-  const monthlyChartData = stats
-    ? stats.monthly_activity.map(item => {
-        const [year, month] = item.month.split('-');
-        const monthName = new Date(Number(year), Number(month) - 1).toLocaleString('default', { month: 'short' });
-        return { month: `${monthName}. '${year.slice(-2)}`, games: item.games };
-      })
-    : [];
 
   if (loading) return <LoadingState label="Loading statistics…" />;
   if (error) return <ErrorState message={error} onRetry={fetchStats} />;
@@ -285,6 +210,7 @@ const StatsPage: React.FC = () => {
 
   const getTop5 = (data: CharacterWinRates) =>
     Object.entries(data)
+      .filter(([, s]) => hasEnough(s.total))
       .sort((a, b) => b[1].total - a[1].total)
       .slice(0, 5);
 
@@ -306,26 +232,18 @@ const StatsPage: React.FC = () => {
     ...Object.entries(charWinRates.shayne).map(([c, s]) => ({ character: c, player: 'Shayne' as const, ...s })),
     ...Object.entries(charWinRates.matt).map(([c, s]) => ({ character: c, player: 'Matt' as const, ...s })),
   ]
-    .filter((c) => c.total >= 10)
+    .filter((c) => hasEnough(c.total))
     .sort((a, b) => b.total - a.total)
     .slice(0, 8);
 
-  const heatCells: DitherHeatmapCell[] = heatmap.map((c) => ({
-    day: c.day,
-    hour: c.hour,
-    winRate: c.game_count > 0 ? c.win_rate : null,
-    games: c.game_count,
-  }));
+  const last50 = headToHead.recent_form.last_50;
+  const last50Pull = hasEnough(last50.total_games)
+    ? { label: `last ${last50.total_games}:`, rate: (100 * formWins(last50, home)) / last50.total_games }
+    : undefined;
 
-  const timelineData = winTimeline.map((wr, i) => ({ i, wr }));
-
-  // `h` / `a` are the home and away values; `hSub` / `aSub` their sub-labels.
+  // `h` / `a` are the home and away values.
   const metricCards = [
-    { key: 'close', emoji: '⚔️', label: 'Close games', sub: '1-stock victories', h: advancedMetrics.close_game_record[hk].wins, a: advancedMetrics.close_game_record[ak].wins, hSub: `${advancedMetrics.close_game_record[hk].win_rate}% · ${advancedMetrics.close_game_record[hk].of_all_games}%`, aSub: `${advancedMetrics.close_game_record[ak].win_rate}% · ${advancedMetrics.close_game_record[ak].of_all_games}%` },
-    { key: 'two', emoji: '💪', label: 'Solid wins', sub: '2-stock victories', h: advancedMetrics.two_stock_wins[hk].two_stock_wins, a: advancedMetrics.two_stock_wins[ak].two_stock_wins, hSub: `${advancedMetrics.two_stock_wins[hk].two_stock_rate}% · ${advancedMetrics.two_stock_wins[hk].of_all_games}%`, aSub: `${advancedMetrics.two_stock_wins[ak].two_stock_rate}% · ${advancedMetrics.two_stock_wins[ak].of_all_games}%` },
-    { key: 'three', emoji: '⚡', label: 'Dominance', sub: '3-stock wins', h: advancedMetrics.dominance_factor[hk].three_stock_wins, a: advancedMetrics.dominance_factor[ak].three_stock_wins, hSub: `${advancedMetrics.dominance_factor[hk].dominance_rate}% · ${advancedMetrics.dominance_factor[hk].of_all_games}%`, aSub: `${advancedMetrics.dominance_factor[ak].dominance_rate}% · ${advancedMetrics.dominance_factor[ak].of_all_games}%` },
     { key: 'avg', emoji: '🎯', label: 'Avg stocks left', sub: 'when winning', h: headToHead.avg_stock_differential[hk], a: headToHead.avg_stock_differential[ak] },
-    { key: 'momentum', emoji: '📈', label: 'Momentum', sub: 'win after win', h: `${advancedMetrics.momentum_analysis[hk].win_after_win}%`, a: `${advancedMetrics.momentum_analysis[ak].win_after_win}%` },
     { key: 'consistency', emoji: '📊', label: 'Consistency', sub: 'lower is steadier', h: advancedMetrics.consistency_score[hk], a: advancedMetrics.consistency_score[ak] },
   ];
 
@@ -336,21 +254,6 @@ const StatsPage: React.FC = () => {
       {/* H2H hero */}
       <GlowPanel style={{ padding: '28px 32px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 36, flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', width: 128, height: 128, flex: '0 0 auto' }}>
-            <PieChart
-              data={[{ player: home, wins: wins(home) }, { player: away, wins: wins(away) }]}
-              config={{ Shayne: { label: 'Shayne', color: 'orange' }, Matt: { label: 'Matt', color: 'green' } }}
-              dataKey="wins"
-              nameKey="player"
-              innerRadius={0.68}
-            >
-              <Pie variant="gradient" />
-            </PieChart>
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 700, color: 'var(--fg-light)' }}>{winRate(home)}%</span>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--gray)', letterSpacing: 1 }}>{home.toUpperCase()}</span>
-            </div>
-          </div>
           <div style={{ flex: 1, minWidth: 200 }}>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', letterSpacing: 2, marginBottom: 8 }}>ALL-TIME RECORD</div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 52, fontWeight: 700, lineHeight: 1 }}>
@@ -365,6 +268,11 @@ const StatsPage: React.FC = () => {
             </div>
           </div>
         </div>
+        {hasEnough(stats.total_games) && (
+          <div style={{ marginTop: 22 }}>
+            <TugOfWar main={{ label: 'all-time', rate: winRate(home) }} other={last50Pull} />
+          </div>
+        )}
       </GlowPanel>
 
       {/* quick tiles */}
@@ -375,19 +283,23 @@ const StatsPage: React.FC = () => {
         <StatTile value={sessionCount} label="Sessions played" color="var(--purple)" />
       </div>
 
-      {/* head-to-head over time */}
-      {timelineData.length >= 2 && (
+      {/* the running score */}
+      <Card>
+        <SectionTitle hint={`${home}'s lead, every game`}>The running score</SectionTitle>
+        <WithGames log={log}>{(games) => <RunningScore games={games} />}</WithGames>
+      </Card>
+
+      {/* win rate over time */}
+      <div style={CHART_PAIR}>
         <Card>
-          <SectionTitle hint={`rolling win rate · ${home}`}>Head-to-head over time</SectionTitle>
-          <div style={{ width: '100%', height: 180 }}>
-            <LineChart data={timelineData} config={{ wr: { label: `${home} win rate`, color: CHART_COLOR[home] } }}>
-              <Grid />
-              <YAxis tickFormatter={(v) => `${Math.round(v)}%`} />
-              <Line dataKey="wr" variant="gradient" />
-            </LineChart>
-          </div>
+          <SectionTitle hint={`rolling 100 games · ${home}`}>Win rate over time</SectionTitle>
+          <WithGames log={log}>{(games) => <RollingWinRate games={games} player={home} />}</WithGames>
         </Card>
-      )}
+        <Card>
+          <SectionTitle hint={home}>Win rate by month</SectionTitle>
+          <WithGames log={log}>{(games) => <MonthlyWinRate games={games} player={home} />}</WithGames>
+        </Card>
+      </div>
 
       {/* character win rates */}
       <Card>
@@ -419,23 +331,35 @@ const StatsPage: React.FC = () => {
             { label: 'Last 20', data: headToHead.recent_form.last_20 },
             { label: 'Last 50', data: headToHead.recent_form.last_50 },
           ].map((item) => {
-            const tot = item.data.total_games || 1;
             const hWins = formWins(item.data, home);
             const aWins = formWins(item.data, away);
-            const hWR = ((hWins / tot) * 100).toFixed(0);
-            const aWR = ((aWins / tot) * 100).toFixed(0);
+            // Under the minimum these stay a plain record.
+            const hWR = shownRate(hWins, item.data.total_games) ?? 'wins';
+            const aWR = shownRate(aWins, item.data.total_games) ?? 'wins';
             return (
               <Card key={item.label} padding={18} style={{ borderRadius: 16 }}>
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', letterSpacing: '0.5px', marginBottom: 12 }}>{item.label.toUpperCase()} GAMES</div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 }}>
-                  <div><div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: CSS_COLOR[home] }}>{hWins}</div><div style={{ fontSize: 11, color: CSS_COLOR[home], fontFamily: 'var(--font-mono)' }}>{hWR}%</div></div>
-                  <div style={{ textAlign: 'right' }}><div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: CSS_COLOR[away] }}>{aWins}</div><div style={{ fontSize: 11, color: CSS_COLOR[away], fontFamily: 'var(--font-mono)' }}>{aWR}%</div></div>
+                  <div><div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: CSS_COLOR[home] }}>{hWins}</div><div style={{ fontSize: 11, color: CSS_COLOR[home], fontFamily: 'var(--font-mono)' }}>{hWR}</div></div>
+                  <div style={{ textAlign: 'right' }}><div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: CSS_COLOR[away] }}>{aWins}</div><div style={{ fontSize: 11, color: CSS_COLOR[away], fontFamily: 'var(--font-mono)' }}>{aWR}</div></div>
                 </div>
                 <SplitBar shayne={item.data.shayne_wins} matt={item.data.matt_wins} height={6} radius={3} />
               </Card>
             );
           })}
         </div>
+      </div>
+
+      {/* how games end, and what comes after */}
+      <div style={CHART_PAIR}>
+        <Card>
+          <SectionTitle hint="stocks the winner had left">How games end</SectionTitle>
+          <WithGames log={log}>{(games) => <StockEndings games={games} />}</WithGames>
+        </Card>
+        <Card>
+          <SectionTitle hint={`win rate by situation · ${home}`}>Tilt and fatigue</SectionTitle>
+          <WithGames log={log}>{(games) => <TiltCheck games={games} player={home} />}</WithGames>
+        </Card>
       </div>
 
       {/* advanced metrics */}
@@ -460,8 +384,8 @@ const StatsPage: React.FC = () => {
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--faint)', fontFamily: 'var(--font-mono)', margin: '2px 0 12px' }}>{c.sub}</div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-                  <div><div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: CSS_COLOR[home] }}>{c.h}</div>{'hSub' in c && c.hSub ? <div style={{ fontSize: 10, color: 'var(--gray)', fontFamily: 'var(--font-mono)' }}>{c.hSub}</div> : <div style={{ fontSize: 10, color: 'var(--gray)' }}>{home}</div>}</div>
-                  <div style={{ textAlign: 'right' }}><div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: CSS_COLOR[away] }}>{c.a}</div>{'aSub' in c && c.aSub ? <div style={{ fontSize: 10, color: 'var(--gray)', fontFamily: 'var(--font-mono)' }}>{c.aSub}</div> : <div style={{ fontSize: 10, color: 'var(--gray)' }}>{away}</div>}</div>
+                  <div><div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: CSS_COLOR[home] }}>{c.h}</div><div style={{ fontSize: 10, color: 'var(--gray)' }}>{home}</div></div>
+                  <div style={{ textAlign: 'right' }}><div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: CSS_COLOR[away] }}>{c.a}</div><div style={{ fontSize: 10, color: 'var(--gray)' }}>{away}</div></div>
                 </div>
               </Card>
             );
@@ -525,7 +449,7 @@ const StatsPage: React.FC = () => {
       <div>
         <SectionTitle>Top matchups</SectionTitle>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 14 }}>
-          {matchupMatrix.top_matchups.slice(0, 6).map((mu, i) => (
+          {matchupMatrix.top_matchups.filter((mu) => hasEnough(mu.total_games)).slice(0, 6).map((mu, i) => (
             <Card key={i} padding={18} style={{ borderRadius: 16 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 10, marginBottom: 10, borderBottom: '1px solid var(--line-2)' }}>
                 <span style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -545,48 +469,35 @@ const StatsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* every pairing */}
+      <Card>
+        <SectionTitle hint={`${home}'s win rate`}>Matchup grid</SectionTitle>
+        <WithGames log={log}>{(games) => <MatchupGrid games={games} />}</WithGames>
+      </Card>
+
       {/* games by month */}
       <Card>
         <SectionTitle>Games by month</SectionTitle>
-        <div style={{ width: '100%', height: 260 }}>
-          <BarChart data={monthlyChartData} config={{ games: { label: 'Games', color: 'blue' } }}>
-            <XAxis dataKey="month" />
-            <YAxis />
-            <Tooltip labelKey="month" />
-            <Bar dataKey="games" variant="gradient" />
-          </BarChart>
-        </div>
+        <WithGames log={log}>{(games) => <GamesByMonth games={games} />}</WithGames>
       </Card>
 
-      {/* NEW: heatmap + stage win rates */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: 20 }}>
+      {/* day and time */}
+      <div style={CHART_PAIR}>
         <Card>
-          <SectionTitle hint={`new · ${home}`}>Performance by day &amp; time</SectionTitle>
-          {heatCells.length > 0 ? (
-            <DitherHeatmap cells={heatCells} height={220} metricLabel="win rate" highColor={CHART_COLOR[home]} />
-          ) : (
-            <div style={{ fontSize: 12, color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>Not enough data</div>
-          )}
+          <SectionTitle hint={`win rate · ${home}`}>By night and time</SectionTitle>
+          <WithGames log={log}>{(games) => <DayTimeGrid games={games} player={home} />}</WithGames>
         </Card>
         <Card>
-          <SectionTitle hint={`new · ${home}`}>Stage win rates</SectionTitle>
-          {stageStats.length > 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {stageStats.slice(0, 8).map((st) => (
-                <div key={st.stage} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: 12, color: 'var(--fg)', width: 110, flex: '0 0 auto', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{st.stage}</span>
-                  <div style={{ flex: 1, height: 7, background: 'var(--deep1)', borderRadius: 4, overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${st.winRate}%`, background: CSS_COLOR[home], borderRadius: 4 }} />
-                  </div>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', width: 34, textAlign: 'right' }}>{Math.round(st.winRate)}%</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div style={{ fontSize: 12, color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>Not enough data</div>
-          )}
+          <SectionTitle hint={home}>By hour</SectionTitle>
+          <WithGames log={log}>{(games) => <HourlyRates games={games} player={home} />}</WithGames>
         </Card>
       </div>
+
+      {/* stages */}
+      <Card>
+        <SectionTitle hint={`points above or below expected · ${home}`}>Stage edge</SectionTitle>
+        <WithGames log={log}>{(games) => <StageEdges games={games} player={home} />}</WithGames>
+      </Card>
 
       {/* metric tooltips */}
       {activeTooltip && TOOLTIPS[activeTooltip] && createPortal(

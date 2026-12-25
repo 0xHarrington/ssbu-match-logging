@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { PieChart, Pie } from './components/dither';
 import CharacterDisplay from './components/CharacterDisplay';
 import MatchEditorModal, { type EditableMatch } from './components/MatchEditorModal';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
 import { PageColumn, SectionTitle, Card, GlowPanel } from './components/ui';
-import { sessionDisplayName, formatDuration, matchTime, stocksLabel } from './session/format';
+import { SplitBar } from './session/components/bars';
+import { clockTime, sessionDisplayName, formatDuration, matchTime, parseStocks, stocksLabel } from './session/format';
+import { NightStory, type StoryGame } from './charts/Leads';
+import { TugOfWar } from './charts/TugOfWar';
+import { hasEnough } from './charts/minGames';
+import { getAllTimeStats } from './lib/api';
 import type { Player } from './types';
 import { useViewer } from './viewer';
 
@@ -30,11 +34,6 @@ interface SessionStats {
   }>;
 }
 
-interface WinSplitRow {
-  player: string;
-  wins: number;
-}
-
 interface SessionMatchesResponse {
   success: boolean;
   matches: EditableMatch[];
@@ -48,7 +47,6 @@ const WIN_KEY = { Shayne: 'shayne_wins', Matt: 'matt_wins' } as const satisfies 
 const CHAR_KEY = { Shayne: 'shayne_character', Matt: 'matt_character' } as const satisfies Record<Player, string>;
 const CHARS_KEY = { Shayne: 'shayne_characters', Matt: 'matt_characters' } as const satisfies Record<Player, string>;
 const CSS_COLOR: Record<Player, string> = { Shayne: 'var(--shayne)', Matt: 'var(--matt)' };
-const DITHER = { Shayne: 'orange', Matt: 'green' } as const satisfies Record<Player, string>;
 
 function SessionDetail() {
   const { home, away } = useViewer();
@@ -60,6 +58,19 @@ function SessionDetail() {
   const [matchesLoading, setMatchesLoading] = useState(true);
   const [matchesError, setMatchesError] = useState<string | null>(null);
   const [editingMatch, setEditingMatch] = useState<EditableMatch | null>(null);
+  const [allTimeRate, setAllTimeRate] = useState<number | null>(null);
+
+  // Only a reference mark beside this session's score, so the page does without
+  // it if the request fails.
+  useEffect(() => {
+    let active = true;
+    getAllTimeStats()
+      .then((all) => active && setAllTimeRate(home === 'Matt' ? all.matt_win_rate : all.shayne_win_rate))
+      .catch((err) => console.error('Error fetching all-time stats:', err));
+    return () => {
+      active = false;
+    };
+  }, [home]);
 
   useEffect(() => {
     if (session_id) {
@@ -112,10 +123,18 @@ function SessionDetail() {
     fetchSessionStats();
   };
 
-  // Mini donut chart rows (home vs away win split)
-  const winSplitData: WinSplitRow[] = stats
-    ? [home, away].map((p) => ({ player: p, wins: stats[WIN_KEY[p]] }))
-    : [];
+  // The API lists matches newest first; the story reads oldest first. It needs
+  // every game, so it waits until the list is complete.
+  const story: StoryGame[] =
+    stats && matches.length === stats.total_games
+      ? [...matches].reverse().map((m) => ({
+          winner: m.winner === 'Shayne' ? 'Shayne' : 'Matt',
+          matt: m.matt_character,
+          shayne: m.shayne_character,
+          stocks: parseStocks(m.stocks_remaining ?? null),
+          time: clockTime(m.datetime),
+        }))
+      : [];
 
   const formatTimeOfDay = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -219,22 +238,26 @@ function SessionDetail() {
               {stats.total_games} games played
             </div>
           </div>
-          <div style={{ width: 116, height: 116, flex: '0 0 auto' }}>
-            <PieChart
-              data={winSplitData}
-              config={{
-                [home]: { label: home, color: DITHER[home] },
-                [away]: { label: away, color: DITHER[away] },
-              }}
-              dataKey="wins"
-              nameKey="player"
-              innerRadius={0.7}
-            >
-              <Pie variant="gradient" />
-            </PieChart>
-          </div>
+        </div>
+        <div style={{ marginTop: 22 }}>
+          {hasEnough(stats.total_games) ? (
+            <TugOfWar
+              main={{ label: 'this session', rate: (100 * stats[WIN_KEY[home]]) / stats.total_games }}
+              other={allTimeRate === null ? undefined : { label: 'all-time', rate: allTimeRate }}
+            />
+          ) : (
+            <SplitBar shayne={stats.shayne_wins} matt={stats.matt_wins} height={10} />
+          )}
         </div>
       </GlowPanel>
+
+      {/* The session, game by game */}
+      {story.length > 1 && (
+        <Card>
+          <SectionTitle hint={`${home}'s lead, game by game`}>Story of the night</SectionTitle>
+          <NightStory games={story} />
+        </Card>
+      )}
 
       {/* Character matchups */}
       {stats.matchup_stats && stats.matchup_stats.length > 0 && (

@@ -14,6 +14,10 @@ import pytz
 
 from storage import _atomic_write_csv
 
+# A fighter, stage or matchup needs this many games before the site gives it a
+# win rate or ranks it by one. Matches MIN_GAMES in frontend/src/charts/minGames.ts.
+MIN_RATE_GAMES = 25
+
 logger = logging.getLogger("app")
 
 
