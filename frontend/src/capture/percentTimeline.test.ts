@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import knockoutReads from './fixtures/knockoutReads.json';
 import {
   finish,
   NEW_WATCH,
@@ -125,6 +126,141 @@ describe('observe', () => {
     const match = finished([[2, 0, 0], [2, 40, 20], [0.3, 0, 20], [2, 40, 20]]);
     expect(match.sides[0].knockouts).toEqual([]);
     expect(match.sides[0].points.map((p) => p[1])).toEqual([0, 40]);
+  });
+});
+
+describe('a single read just before a lost stock', () => {
+  /** Left at 90, one read of `single`, and 0.0 again `blank` seconds later. */
+  const lostAfter = (single: number, blank = 1.4, believed = 90) =>
+    finished([
+      [2, 0, 0],
+      [2, believed, 0],
+      [0.3, null, 0],
+      [0.1, single, 0],
+      [blank - 0.1, null, 0],
+      [2, 0, 0],
+    ]).sides[0];
+
+  it('is the percent the stock was lost at', () => {
+    const { points, knockouts } = lostAfter(105.3);
+    expect(knockouts).toEqual([{ at: expect.closeTo(4.3, 5), percent: 105.3 }]);
+    expect(points.map((p) => p[1])).toEqual([0, 90, 105.3, 0]);
+    expect(points[2][0]).toBeCloseTo(4.3, 5);
+  });
+
+  it('counts for a stock that was still at 0.0', () => {
+    const match = finished([[3, 0, 0], [0.1, 12.5, 0], [1.3, null, 0], [2, 0, 0]]);
+    expect(match.sides[0].knockouts).toEqual([{ at: expect.closeTo(3, 5), percent: 12.5 }]);
+    expect(match.sides[0].points.map((p) => p[1])).toEqual([0, 12.5, 0]);
+  });
+
+  it('may come two samples before the blank, and no sooner', () => {
+    expect(lostAfter(105.3, 1.5).knockouts[0].percent).toBe(105.3);
+    // The digits stood for another 0.3 s, so there may have been one more hit.
+    expect(lostAfter(105.3, 1.6).knockouts[0].percent).toBe(90);
+  });
+
+  it('may come 1.3 s before the 0.0, but not 1.2 s', () => {
+    expect(lostAfter(105.3, 1.3).knockouts[0].percent).toBe(105.3);
+    // By then the meter was blank already, so there were no digits to read.
+    expect(lostAfter(105.3, 1.2).knockouts[0].percent).toBe(90);
+  });
+
+  it('is ignored when it came as the new stock appeared', () => {
+    const match = finished([
+      [2, 0, 0],
+      [2, 90, 0],
+      [1.4, null, 0],
+      [0.1, 105.3, 0],
+      [2, 0, 0],
+    ]);
+    expect(match.sides[0].knockouts[0].percent).toBe(90);
+  });
+
+  it('is ignored when it is lower, or higher than hits can explain', () => {
+    expect(lostAfter(9.3).knockouts[0].percent).toBe(90);
+    expect(lostAfter(130).knockouts[0].percent).toBe(130);
+    expect(lostAfter(130.1).knockouts[0].percent).toBe(90);
+  });
+
+  it('is ignored when it is less than a hit above, as a misread tenths digit is', () => {
+    expect(lostAfter(90.4).knockouts[0].percent).toBe(90);
+    expect(lostAfter(91.2).knockouts[0].percent).toBe(91.2);
+  });
+
+  it('is ignored when its tenths digit is an 8, which is often a misread', () => {
+    expect(lostAfter(105.8).knockouts[0].percent).toBe(90);
+  });
+
+  it('is the later one when two differ', () => {
+    const after = (first: number, second: number) =>
+      finished([
+        [2, 0, 0],
+        [2, 90, 0],
+        [0.1, first, 0],
+        [0.1, second, 0],
+        [1.3, null, 0],
+        [2, 0, 0],
+      ]).sides[0].knockouts[0].percent;
+    expect(after(96.6, 105.3)).toBe(105.3);
+    expect(after(105.3, 96.6)).toBe(96.6);
+  });
+
+  it('is forgotten once the old percent is back', () => {
+    const match = finished([
+      [2, 0, 0],
+      [2, 90, 0],
+      [0.1, 105.3, 0],
+      [0.1, 90, 0],
+      [1.3, null, 0],
+      [2, 0, 0],
+    ]);
+    expect(match.sides[0].knockouts[0].percent).toBe(90);
+    expect(match.sides[0].points.map((p) => p[1])).toEqual([0, 90, 0]);
+  });
+
+  it('is forgotten once another percent is believed', () => {
+    const match = finished([
+      [2, 0, 0],
+      [2, 90, 0],
+      [0.1, 105.3, 0],
+      // Ends in an 8, so its own first read cannot stand in for the 105.3.
+      [0.2, 96.8, 0],
+      [1.2, null, 0],
+      [2, 0, 0],
+    ]);
+    expect(match.sides[0].knockouts).toEqual([{ at: expect.closeTo(4.2, 5), percent: 96.8 }]);
+    expect(match.sides[0].points.map((p) => p[1])).toEqual([0, 90, 96.8, 0]);
+  });
+
+  it('is dropped when the meter comes back without a lost stock', () => {
+    const backAt = (percent: number, blank: number) =>
+      finished([[2, 0, 0], [2, 90, 0], [0.1, 105.3, 0], [blank, null, 0], [2, percent, 0]]).sides[0];
+    // Back too soon for a lost stock, at 0.0.
+    expect(backAt(0, 0.9).knockouts).toEqual([]);
+    expect(backAt(0, 0.9).points.map((p) => p[1])).toEqual([0, 90, 0]);
+    // Gone for as long as a lost stock takes, but back at a higher percent. It
+    // ends in an 8, so it does not take the 105.3's place as the single read.
+    expect(backAt(110.8, 1.3).knockouts).toEqual([]);
+    expect(backAt(110.8, 1.3).points.map((p) => p[1])).toEqual([0, 90, 110.8]);
+  });
+
+  it('changes nothing without a lost stock, or on the last one', () => {
+    const covered = finished([[2, 90, 0], [0.1, 105.3, 0], [1.4, null, 0], [2, 90, 0]]);
+    expect(covered.sides[0].points.map((p) => p[1])).toEqual([90]);
+    const last = finished([[2, 0, 0], [2, 90, 0], [0.1, 105.3, 0], [4, null, 0]]);
+    expect(last.sides[0].points.map((p) => p[1])).toEqual([0, 90]);
+    expect(last.sides[0].lastSeenAt).toBeCloseTo(3.9, 5);
+  });
+
+  it.each(knockoutReads.knockouts)('on film: $name (match $match)', (film) => {
+    const watch = film.reads.reduce((before, [at, left, right, leftShows, rightShows]) => {
+      const shows = [leftShows === 1, rightShows === 1] as const;
+      return observe(before, at ?? 0, [left, right], shows);
+    }, NEW_WATCH);
+    const side = watch.current?.sides[film.side];
+    expect(side?.points[0][1]).toBe(film.believed);
+    expect(side?.knockouts.map((k) => k.percent)).toEqual([film.expected]);
   });
 });
 

@@ -46,6 +46,8 @@ flowchart LR
   0.89. Reads are held back when the better of the two meters falls below 0.91.
   One meter alone often does in good footage, because of bright scenery.
 - **Timeline.** A percent counts once it repeats; a fall must hold for a second.
+  The one exception is the hit that takes a stock (see "The last hit before a
+  knockout").
   A lost stock always blanks the meter for 1.4 s or more, and the meter comes
   back at 0.0. The last stock never does: the loser's meter goes blank and the
   winner's stays for about four seconds. If both go within a second, both lost a
@@ -117,7 +119,7 @@ cd frontend && node tools/replay-percents.mjs VIDEO TRUTH.json OUT_DIR 6
 | Winner's stocks, six pieces side by side (about 4 min) | 36 of 38 right, 2 left open, none wrong |
 | Winner's stocks, one uncut pass (about 16 min) | 35 of 38 right, 3 left open, none wrong |
 | Same command twice | identical timelines |
-| Last read before a knockout against the picture, 48 knockouts read by eye | 32 exact, 16 low, none high |
+| Last read before a knockout against the picture, 48 knockouts read by eye | 32 exact, 16 low, none high; 42 exact, 6 low, none high with the rule below |
 | Loser's last percent against the picture, 12 | 10 exact, 2 low by 1.2 |
 
 - The 37 of 38 above held the meters where they were first found. Live, the
@@ -126,13 +128,51 @@ cd frontend && node tools/replay-percents.mjs VIDEO TRUTH.json OUT_DIR 6
   extra open one: Matt's last 62.8% shows for four seconds and is never
   accepted, because its tenths digit leads the next best by 0.009 to 0.020 and
   the reader asks for 0.025.
-- The low knockouts are low by a median of 15.6 points and at most 32.8. Each is
-  a hit that landed 0.6 s or less before the meter went blank. In 10 of the 16
-  the reader got the right number once and dropped it, because a percent counts
-  only when it repeats. Believing a lone last read before a blank would have
-  fixed those 10 and one of the two low last percents, and broken none of the
-  60 checked. That rule is not built: it needs the simulated-trouble table above
-  run against it first.
+- Without that rule, the low knockouts are low by a median of 15.6 points and at
+  most 32.8. Each is a hit that landed 0.6 s or less before the meter went blank.
+  In 10 of the 16 the reader got the right number once and dropped it, because a
+  percent counts only when it repeats. The rule below fixes those 10.
+
+## The last hit before a knockout, 2026-12-29
+
+One read of a new percent now counts when a lost stock follows it directly. All
+of these must hold:
+
+| Condition | Why |
+|---|---|
+| The 0.0 comes back 1.25 to 1.55 s after the read | The blank is an animation of fixed length, 1.3 s by eye in 40 of 47 knockouts. After a longer gap the digits stood a while longer, and another hit may have gone unread: that is what happened in matches 7, 14, 25 and 40 |
+| It is 1 to 40 above the believed percent | All but one of 2,128 believed rises were 1.2 to 37.7. A tenths digit misread, or a first digit lost or added, falls outside |
+| Its tenths digit is not an 8 | Digits still settling are often read that way. Of single rises in mid-stock, 36 of 82 ending in 8 were too high. None of the 128 others overshot, but 6 were misreads just under the settled value, such as 13.6 before 13.8 |
+
+With two different single reads the later one counts. If the old percent is read
+again, the single read is dropped. It adds a point and sets the time and percent
+of a knockout that was already counted, and nothing else.
+
+| Check | Before | After |
+|---|---|---|
+| Knockouts read by eye, 48 | 32 exact, 16 low, none high | 42 exact, 6 low, none high |
+| Loser's last percent, 12 | 10 exact, 2 low by 1.2 | the same |
+| Matches, whole recording read again | 40, none extra | 40, none extra |
+| Winner's stocks | 36 right, 2 open, none wrong | the same |
+| Simulated trouble, 45,600 cases on stored reads | 160 of 22,800 wrong on winner or stocks anywhere in the match, 371 of 22,800 aimed at a knockout or the end | the same, case by case |
+
+- 21 of the 144 knockouts changed. The 11 that were not among the 48 also match
+  the picture, read by someone who knew the stored values.
+- Five of the six still low are low by 15.0 to 17.7 and one by 1.2. In five the
+  reader never read the final number; in match 25 its one new read was 104.1,
+  one hit before the last.
+- The 8 rule has a cost: match 24's 197.8 was right and is left out. Without the
+  rule match 27 would say 115.8 for 115.6.
+- The loser's last stock is left as it was. No 0.0 follows it, so there is
+  nothing to time a single read against.
+- A misread that looks like a hit is believed. Of 4,720 simulated ones with one
+  digit wrong, put in right after the last percent, 1,219 made the knockout too
+  high, by a median of 6. None changed a winner or a stock count, and none of the
+  21 changed knockouts is one.
+- The limits come from the same night they were tested on, and the 48 knockouts
+  are the ones the rule was fitted to. It changed 10 of those 48 but only 11 of
+  the 96 not checked, so more of those are probably still low: about 26 of all
+  144, nearer one in six than the 6 of 48 suggests.
 
 ## Link and chart, 2026-12-29
 
@@ -153,13 +193,17 @@ cd frontend && node tools/replay-percents.mjs VIDEO TRUTH.json OUT_DIR 6
 - **Chart.** `GET /api/percents/linked` lists the matches with a timeline, and
   their rows get a chart button; `GET /api/matches/<id>/percents` serves one.
   The chart calls its numbers "last read before each lost stock" and says they
-  are a floor. It gives no stock count for a timeline that joined late or was
-  interrupted, and no final knockout when the end was not seen.
+  can be low, or high after a misread. A last hit that was read only once holds
+  until the 0.0 is read, so that the line and the readout show it; any other
+  line drops at the last read. It gives no stock count for a timeline that
+  joined late or was interrupted, and no final knockout when the end was not
+  seen.
 
 ## Limits
 
-- A knockout percent is a floor: one in three was low on this recording (see
-  above).
+- A knockout percent can be wrong either way. 6 of the 48 checked on this
+  recording, one night, were low (see above). None was high, but a misread just
+  before the blank can make one so: 90.0 read once as 96.0 is stored as 96.0.
 - A card queued more than 45 s after its match ended gets no chart. The window
   is set from one night's card timing and no live session.
 - After a server restart mid-session the capture page's list of matches shows

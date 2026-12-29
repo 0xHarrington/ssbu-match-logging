@@ -111,11 +111,12 @@ flowchart LR
   unchanged). A linked match's row gets a chart button, in the session feed,
   the see-all list and past sessions. It opens two stepped lines, one per
   player: up with each hit, down to zero at each lost stock. Above the plot is
-  the last percent read before each lost stock. That number is a floor, because
-  the hit that takes a stock is often too quick to read: on the first recording
-  one in three was low. A timeline that joined late, was interrupted, or did
-  not see the end says so and claims less. Deleting or undoing a match drops
-  its link.
+  the last percent read before each lost stock. That number can be low, because
+  the hit that takes a stock is sometimes too quick to read: on the first
+  recording, one night, 6 of the 48 checked were. A misread can also make it too
+  high, though none of the 48 was. A timeline that joined late, was interrupted,
+  or did not see the end says so and claims less. Deleting or undoing a match
+  drops its link.
 - **Session tracking**: games auto-group into sessions (a 4+ hour gap starts a
   new one)
 - **Statistics dashboard**: H2H tug of war (all-time against the last 50), the

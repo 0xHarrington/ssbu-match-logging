@@ -59,8 +59,8 @@ describe('DamageNumbers', () => {
 });
 
 describe('wording', () => {
-  // A third of the reads before a knockout miss the hit that took the stock, so
-  // none of them may be called the percent of the knockout.
+  // Some reads before a knockout miss the hit that took the stock, and a misread
+  // can be too high, so none may be called the percent of the knockout.
   it('never calls a last read the percent a stock was lost at', async () => {
     giveSize(600, 900);
     for (const story of [storyOf(finished), storyOf(bothOut, 'left'), storyOf({ ...finished, interrupted: true })]) {
@@ -69,7 +69,9 @@ describe('wording', () => {
       expect(page.querySelector('svg')?.getAttribute('aria-label')).toContain('’s last read before each lost stock: ');
       expect(page.querySelectorAll('[data-mark="line"]')).toHaveLength(2);
       expect(page.innerHTML).not.toMatch(/lost at|out at|KO at|knocked out|knockout percent|ended on/i);
-      expect(page.innerHTML).toContain('the last read is a floor');
+      expect(page.innerHTML).toContain('a last read can be low: 6 of the 48 checked');
+      expect(page.innerHTML).toContain('A misread can put one high');
+      expect(page.innerHTML).not.toMatch(/floor|at least|one in eight/i);
       await close();
     }
   });

@@ -13,7 +13,7 @@ export interface DamageLine {
   /** The percent from each moment on, with the drop to zero at a lost stock. */
   readonly steps: readonly DamagePoint[];
   /** The last read before each stock seen lost, the last stock included when
-   *  `out`. Often a hit short of the percent the stock was really lost at. */
+   *  `out`. Sometimes a hit short of the percent the stock was really lost at. */
   readonly lost: readonly DamagePoint[];
   /** The last read. The line stops here. */
   readonly end: DamagePoint;
@@ -33,10 +33,11 @@ export interface DamageStory {
 }
 
 /** Shown under every chart. 48 knockouts of the 2026-12-23 recording were checked
- *  by eye: 16 stored percents were low, 12 of them by 10.8 to 32.8, none high. */
+ *  by eye: 6 stored percents were low, 5 of them by 15.0 to 17.7, none high. */
 export const READ_LIMITS =
-  'Read off the screen. The hit that takes a stock is often too quick to read, so the last read is a floor: ' +
-  'on the test night one in three was low, typically by 10 to 30 points.';
+  'Read off the screen. The hit that takes a stock is sometimes too quick to read, so a last read can be low: ' +
+  '6 of the 48 checked on the test night were, typically by 15 to 18 points. ' +
+  'A misread can put one high; none of those checked was.';
 
 export function damageStory({ timeline, mattSide }: LinkedPercents): DamageStory {
   const { winner, stocksLost, stocksLeft } = summarise(timeline);
@@ -47,6 +48,9 @@ export function damageStory({ timeline, mattSide }: LinkedPercents): DamageStory
     const { points, knockouts, lastSeenAt } = timeline.sides[side];
     const since = (at: number) => at - timeline.startedAt;
     const falls = knockouts.map(({ at, percent }): DamagePoint => [since(at), percent]);
+    // A hit read only once starts at its knockout, and a drop there would hide
+    // it. The 0.0 that proved it, read within 1.55 s, is its drop.
+    const drops = falls.filter(([at]) => !points.some(([start]) => since(start) === at));
     // With no winner the match was not played out, so a line that stops first
     // may just be a match that was quit. With one, both can still go out at once.
     const lostLast = stocksLost ? stocksLost[side] > knockouts.length : side !== winner;
@@ -55,7 +59,7 @@ export function damageStory({ timeline, mattSide }: LinkedPercents): DamageStory
     return {
       steps: [
         ...points.map(([at, percent]): DamagePoint => [since(at), percent]),
-        ...falls.map(([at]): DamagePoint => [at, 0]),
+        ...drops.map(([at]): DamagePoint => [at, 0]),
       ].sort((a, b) => a[0] - b[0]),
       lost: out ? [...falls, end] : falls,
       end,
