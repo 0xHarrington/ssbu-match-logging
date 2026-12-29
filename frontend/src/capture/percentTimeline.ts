@@ -4,6 +4,10 @@
 // knocked-out player's meter goes blank and comes back at 0.0. On the last
 // stock it stays blank while the winner's stays up, which shows who won.
 //
+// The hit that takes a stock is often read only once before the meter goes
+// blank. That one read counts, but only when the 0.0 that follows shows it came
+// right before the blank; see `lastHit`.
+//
 // A lost stock always blanks the meter. So digits that show but cannot be read
 // still rule one out, while time when nobody was watching does not. A TV
 // blocked from view looks just like the end of a match, so percents that come
@@ -47,6 +51,11 @@ interface Candidate {
   readonly lastAt: number;
 }
 
+interface SingleRead {
+  readonly percent: number;
+  readonly at: number;
+}
+
 interface Return {
   /** How long digits have shown since then without being believed. */
   readonly shownSec: number;
@@ -57,6 +66,8 @@ interface Return {
 interface SideWatch extends SidePercents {
   readonly percent: number | null;
   readonly candidate: Candidate | null;
+  /** The latest rise read only once. It counts if a lost stock follows. */
+  readonly lone: SingleRead | null;
   /** When digits, readable or not, were last in the meter. */
   readonly shownAt: number;
   /** The same, but only for as long as they never left after the last believed
@@ -109,6 +120,14 @@ const FALL_HOLDS_SEC = 1;
 // Measured on one evening: a lost stock blanks the meter for 1.4 s or more,
 // while a meter that merely flickers at 0.0 is back within 1.1 s.
 const KNOCKOUT_BLANK_SEC = 1.25;
+/** The blank of a lost stock is an animation of fixed length: the 0.0 is read
+ *  1.4 s after the last digits, now and then 1.5. After a longer gap the digits
+ *  stood a while longer, and another hit may have gone unread. The rest is room
+ *  for rounding. */
+const LAST_HIT_WITHIN_SEC = 1.55;
+/** Of 2,128 rises between believed percents, all but one were 1.2 to 37.7. */
+const SMALLEST_RISE = 1;
+const LARGEST_RISE = 40;
 /** A new stock was never hit sooner than 2.8 s after its 0.0 appeared. */
 const NEW_STOCK_SHOWS_SEC = 2;
 /** Digits gone for no longer than this never left. */
@@ -132,6 +151,7 @@ const NEW_SIDE: SideWatch = {
   lastSeenAt: -Infinity,
   percent: null,
   candidate: null,
+  lone: null,
   shownAt: -Infinity,
   stayedUntil: -Infinity,
   back: null,
@@ -151,24 +171,46 @@ export const NEW_WATCH: PercentWatch = {
   closed: null,
 };
 
+/** Digits still settling after a hit are often read with an 8 for the tenths: 36
+ *  of 82 such single reads were too high, and none of 128 others. */
+const endsInEight = (percent: number): boolean => Math.round(percent * 10) % 10 === 8;
+
+/** Whether a single read could be the hit that takes the stock. */
+function couldBeLastHit(side: SideWatch, percent: number): boolean {
+  const rise = percent - (side.percent ?? percent);
+  return rise >= SMALLEST_RISE && rise <= LARGEST_RISE && !endsInEight(percent);
+}
+
+/** The single read a stock was lost at, given when its 0.0 came back. */
+function lastHit({ lone }: SideWatch, backAt: number): SingleRead | null {
+  if (lone === null) return null;
+  const blankSec = backAt - lone.at;
+  return blankSec >= KNOCKOUT_BLANK_SEC && blankSec <= LAST_HIT_WITHIN_SEC ? lone : null;
+}
+
 /** Moves a side on to a percent that is now believed. */
 function accept(side: SideWatch, since: number, at: number, percent: number): SideWatch {
   const before = side.percent;
   const wasAway = since - side.lastSeenAt >= KNOCKOUT_BLANK_SEC;
   const lostStock = before !== null && percent === 0 && wasAway;
+  const hit = lostStock ? lastHit(side, since) : null;
+  const points: readonly PercentPoint[] = hit
+    ? [...side.points, [hit.at, hit.percent]]
+    : side.points;
   // Either the percent is lower, or it had time to climb past the old one: a
   // new stock shows 0.0 for a while before anything can hit it.
   const couldHideStock =
     (before !== null && percent < before && wasAway) ||
     (side.back !== null && side.back.shownSec >= NEW_STOCK_SHOWS_SEC);
   return {
-    points: before === percent ? side.points : [...side.points, [since, percent]],
+    points: before === percent && !hit ? points : [...points, [since, percent]],
     knockouts: lostStock
-      ? [...side.knockouts, { at: side.lastSeenAt, percent: before }]
+      ? [...side.knockouts, hit ?? { at: side.lastSeenAt, percent: before }]
       : side.knockouts,
     lastSeenAt: at,
     percent,
     candidate: null,
+    lone: null,
     shownAt: at,
     stayedUntil: at,
     back: null,
@@ -212,7 +254,7 @@ function observeSide(
     // A stock lost at 0.0 comes back at 0.0.
     return percent === 0 && side.back?.alone
       ? accept(side, at, at, percent)
-      : { ...side, lastSeenAt: at, stayedUntil: at, candidate: null, back: null };
+      : { ...side, lastSeenAt: at, stayedUntil: at, candidate: null, lone: null, back: null };
   }
 
   const previous = side.candidate;
@@ -221,9 +263,9 @@ function observeSide(
     previous.percent === percent &&
     at - previous.lastAt <= AGREE_WITHIN_SEC;
   const candidate = { percent, since: repeats ? previous.since : at, lastAt: at };
-  return isConfirmed(side, candidate)
-    ? accept(side, candidate.since, at, percent)
-    : { ...side, candidate };
+  if (isConfirmed(side, candidate)) return accept(side, candidate.since, at, percent);
+  const lone = couldBeLastHit(side, percent) ? { percent, at } : side.lone;
+  return { ...side, candidate, lone };
 }
 
 /** Before a match, forget a side that has not been seen for a moment. */
