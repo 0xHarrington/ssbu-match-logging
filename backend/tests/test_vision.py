@@ -473,13 +473,13 @@ def test_concurrent_confirms_log_once(vision_env, appmod: ModuleType, monkeypatc
     item = client.get("/api/vision/pending").get_json()["pending"][0]
     before = len(appmod.data_manager._load_data())
 
-    real_add_game = appmod.data_manager.add_game
+    real_add_game = appmod.data_manager.add_game_with_id
 
-    def slow_add_game(payload: dict[str, Any]) -> bool:
+    def slow_add_game(payload: dict[str, Any]) -> str | None:
         time.sleep(0.2)
         return real_add_game(payload)
 
-    monkeypatch.setattr(appmod.data_manager, "add_game", slow_add_game)
+    monkeypatch.setattr(appmod.data_manager, "add_game_with_id", slow_add_game)
 
     # Hold both confirms at queue.get so both have seen the item before
     # either claims it; without this the loser could legitimately 404 on
@@ -541,7 +541,7 @@ def test_confirm_add_failure_restores_pending_item(
     before = len(appmod.data_manager._load_data())
     url = f"/api/vision/pending/{item['id']}/confirm"
 
-    monkeypatch.setattr(appmod.data_manager, "add_game", lambda payload: False)
+    monkeypatch.setattr(appmod.data_manager, "add_game_with_id", lambda payload: None)
     res = client.post(url, json=_confirm_payload(item))
     assert res.status_code == 500
     assert res.get_json() == {"success": False, "message": "Failed to log game"}

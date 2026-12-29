@@ -621,21 +621,14 @@ def create_vision_service(
         if claimed is None:
             return jsonify({"success": False, "message": "Already confirmed"}), 409
         try:
-            logged = data_manager.add_game(payload)
+            match_id = data_manager.add_game_with_id(payload)
         except Exception:
             service.queue.restore(claimed)
             raise
-        if not logged:
+        if match_id is None:
             service.queue.restore(claimed)
             return jsonify({"success": False, "message": "Failed to log game"}), 500
 
-        match_id: str | None = None
-        try:
-            df = data_manager._load_data()
-            if len(df):
-                match_id = str(df.iloc[-1]["match_id"])
-        except Exception:  # linkage is best-effort provenance, not correctness
-            logger.warning("vision: could not resolve match_id", exc_info=True)
         service.store.log(
             {
                 "type": "confirm",
