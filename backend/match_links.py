@@ -19,6 +19,7 @@ from typing import Any
 
 from flask import Blueprint, jsonify
 
+from match_card import OTHER_SIDE
 from percent_timelines import CardKey, PercentStore, Replace
 from stock_reader import SIDES
 
@@ -27,13 +28,30 @@ logger = logging.getLogger(__name__)
 Link = dict[str, Any]
 
 
+def confirmed_sides(card: Mapping[str, Any], logged: Mapping[str, Any]) -> Link:
+    """Matt's side once a person has confirmed the card.
+
+    With no names read, the card's side is a guess. Swapping its two fighters then
+    says that the guess was wrong. Any other edit says nothing about the sides.
+    """
+    side, review = card.get("mattSide"), card.get("needsReview")
+    sure = isinstance(review, list) and "players" not in review
+    matt, shayne = card.get("mattCharacter"), card.get("shayneCharacter")
+    swapped = (logged["mattCharacter"], logged["shayneCharacter"]) == (shayne, matt)
+    if not sure and swapped and matt != shayne:
+        side = OTHER_SIDE.get(side, side)
+    return {"mattSide": side, "sidesSure": sure}
+
+
 def _link_facts(raw: Any) -> Link | None:
     """The fields that lead to a timeline, or None if any is missing or wrong."""
     if not isinstance(raw, Mapping):
         return None
     session, number = raw.get("captureSessionId"), raw.get("matchNumber")
-    side = raw.get("mattSide")
-    if not isinstance(session, str) or not session or side not in SIDES:
+    side, sure = raw.get("mattSide"), raw.get("sidesSure")
+    if not isinstance(session, str) or not session:
+        return None
+    if side not in SIDES or not isinstance(sure, bool):
         return None
     if not isinstance(number, int) or isinstance(number, bool):
         return None
@@ -47,6 +65,7 @@ def _link_facts(raw: Any) -> Link | None:
         "matchNumber": number,
         "cardCreatedAt": queued_at,
         "mattSide": side,
+        "sidesSure": sure,
     }
 
 
@@ -67,7 +86,8 @@ class MatchLinks:
         return self._load() or {}
 
     def remember(self, match_id: str, card: Mapping[str, Any]) -> None:
-        """Link a match to its card's timeline. A failure is only logged."""
+        """Link a match to the timeline of its card, which carries the confirmed
+        sides. A failure is only logged."""
         facts = _link_facts({**card, "cardCreatedAt": card.get("createdAt")})
         if facts is None:
             return
@@ -125,6 +145,7 @@ def create_link_blueprint(links: MatchLinks, timelines: PercentStore) -> Bluepri
         percents = {
             "matchId": match_id,
             "mattSide": link["mattSide"],
+            "sidesSure": link["sidesSure"],
             "timeline": timeline,
         }
         return jsonify({"success": True, "percents": percents})

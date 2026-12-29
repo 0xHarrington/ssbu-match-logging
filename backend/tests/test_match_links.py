@@ -27,6 +27,7 @@ CARD: dict[str, Any] = {
     "winner": "Matt",
     "stocksRemaining": 2,
     "stage": "Battlefield",
+    "needsReview": [],
 }
 LOGGED_FIELDS = (
     "shayneCharacter",
@@ -156,7 +157,12 @@ def test_confirm_links_the_match_to_its_timeline(phone: Phone) -> None:
     linked_at = datetime.fromisoformat(link.pop("linkedAt"))
     assert linked_at.utcoffset() == timedelta(0)
     assert abs(datetime.now(UTC) - linked_at) < timedelta(minutes=1)
-    assert link == {"captureSessionId": SESSION, "matchNumber": 4, "mattSide": "left"}
+    assert link == {
+        "captureSessionId": SESSION,
+        "matchNumber": 4,
+        "mattSide": "left",
+        "sidesSure": True,
+    }
     assert match_id == phone.id_of("Captain Falcon")
 
 
@@ -179,7 +185,7 @@ def test_two_confirms_in_a_row_keep_both_links(phone: Phone) -> None:
 
 def test_links_written_at_the_same_time_are_all_kept(tmp_path: Path) -> None:
     links = MatchLinks(str(tmp_path), _atomic_replace)
-    card = {**CARD, "createdAt": QUEUED_AT}
+    card = {**CARD, "createdAt": QUEUED_AT, "sidesSure": True}
     writers = [
         threading.Thread(target=links.remember, args=(f"match{i}", card))
         for i in range(8)
@@ -198,6 +204,7 @@ def test_links_written_at_the_same_time_are_all_kept(tmp_path: Path) -> None:
         {"captureSessionId": None},
         {"captureSessionId": ""},
         {"mattSide": None},
+        {"mattSide": None, "needsReview": ["players"]},
     ],
 )
 def test_a_card_without_the_facts_is_logged_but_not_linked(
@@ -240,7 +247,12 @@ def test_a_timeline_that_arrives_after_the_confirm_is_served(phone: Phone) -> No
     assert phone.linked() == []
 
     timeline = phone.send_timeline()
-    percents = {"matchId": match_id, "mattSide": "left", "timeline": timeline}
+    percents = {
+        "matchId": match_id,
+        "mattSide": "left",
+        "sidesSure": True,
+        "timeline": timeline,
+    }
     assert phone.read(match_id) == (200, {"success": True, "percents": percents})
     assert phone.linked() == [match_id]
 
@@ -322,6 +334,77 @@ def test_the_reads_need_the_same_login_as_their_neighbours(
         assert phone.client.get(url).status_code == 401
     ok = phone.client.get("/api/percents/linked", auth=("matt", "secret"))
     assert ok.status_code == 200
+
+
+# --- sides that were a guess -----------------------------------------------
+
+GUESSED = {"needsReview": ["players", "stage"]}
+SWAPPED = {"mattCharacter": "Donkey Kong", "shayneCharacter": "Captain Falcon"}
+
+
+def sides_after(phone: Phone, edits: dict[str, Any], **card: Any) -> tuple[str, bool]:
+    """Matt's side as stored, checked to be the same wherever it is given."""
+    match_id = phone.confirm_id(edits=edits, **card)
+    phone.send_timeline()
+    link, event = phone.links()[match_id], phone.confirm_event()
+    percents = phone.read(match_id)[1]["percents"]
+    sides = (link["mattSide"], link["sidesSure"])
+    assert (event["mattSide"], event["sidesSure"]) == sides
+    assert (percents["mattSide"], percents["sidesSure"]) == sides
+    return sides
+
+
+@pytest.mark.parametrize(("guess", "other"), [("left", "right"), ("right", "left")])
+def test_swapping_the_fighters_corrects_a_guessed_side(
+    phone: Phone, guess: str, other: str
+) -> None:
+    assert sides_after(phone, SWAPPED, mattSide=guess, **GUESSED) == (other, False)
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        {},
+        {"winner": "Shayne", "stocksRemaining": 1},
+        {"mattCharacter": "Fox"},
+        {"mattCharacter": "Donkey Kong"},
+        {"mattCharacter": "Donkey Kong", "shayneCharacter": "Fox"},
+    ],
+)
+@pytest.mark.parametrize("guess", ["left", "right"])
+def test_any_other_edit_keeps_a_guessed_side(
+    phone: Phone, guess: str, edits: dict[str, Any]
+) -> None:
+    assert sides_after(phone, edits, mattSide=guess, **GUESSED) == (guess, False)
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_sides_read_from_the_names_never_flip(phone: Phone, side: str) -> None:
+    review = ["stage"]
+    assert sides_after(phone, SWAPPED, mattSide=side, needsReview=review) == (
+        side,
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    "fighters",
+    [
+        {"mattCharacter": "Fox", "shayneCharacter": "Fox"},
+        {"mattCharacter": None, "shayneCharacter": "Donkey Kong"},
+        {"mattCharacter": None, "shayneCharacter": None},
+    ],
+)
+def test_a_guess_stands_when_the_card_did_not_tell_the_fighters_apart(
+    phone: Phone, fighters: dict[str, Any]
+) -> None:
+    edits = {"mattCharacter": "Donkey Kong", "shayneCharacter": "Fox"}
+    if fighters["mattCharacter"]:
+        edits = {}
+    assert sides_after(phone, edits, mattSide="left", **GUESSED, **fighters) == (
+        "left",
+        False,
+    )
 
 
 # --- match numbers that start again after a server restart ------------------
