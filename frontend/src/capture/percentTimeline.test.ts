@@ -160,6 +160,12 @@ describe('a single read just before a lost stock', () => {
     expect(lostAfter(105.3, 1.6).knockouts[0].percent).toBe(90);
   });
 
+  it('may come 1.3 s before the 0.0, but not 1.2 s', () => {
+    expect(lostAfter(105.3, 1.3).knockouts[0].percent).toBe(105.3);
+    // By then the meter was blank already, so there were no digits to read.
+    expect(lostAfter(105.3, 1.2).knockouts[0].percent).toBe(90);
+  });
+
   it('is ignored when it came as the new stock appeared', () => {
     const match = finished([
       [2, 0, 0],
@@ -211,6 +217,32 @@ describe('a single read just before a lost stock', () => {
     ]);
     expect(match.sides[0].knockouts[0].percent).toBe(90);
     expect(match.sides[0].points.map((p) => p[1])).toEqual([0, 90, 0]);
+  });
+
+  it('is forgotten once another percent is believed', () => {
+    const match = finished([
+      [2, 0, 0],
+      [2, 90, 0],
+      [0.1, 105.3, 0],
+      // Ends in an 8, so its own first read cannot stand in for the 105.3.
+      [0.2, 96.8, 0],
+      [1.2, null, 0],
+      [2, 0, 0],
+    ]);
+    expect(match.sides[0].knockouts).toEqual([{ at: expect.closeTo(4.2, 5), percent: 96.8 }]);
+    expect(match.sides[0].points.map((p) => p[1])).toEqual([0, 90, 96.8, 0]);
+  });
+
+  it('is dropped when the meter comes back without a lost stock', () => {
+    const backAt = (percent: number, blank: number) =>
+      finished([[2, 0, 0], [2, 90, 0], [0.1, 105.3, 0], [blank, null, 0], [2, percent, 0]]).sides[0];
+    // Back too soon for a lost stock, at 0.0.
+    expect(backAt(0, 0.9).knockouts).toEqual([]);
+    expect(backAt(0, 0.9).points.map((p) => p[1])).toEqual([0, 90, 0]);
+    // Gone for as long as a lost stock takes, but back at a higher percent. It
+    // ends in an 8, so it does not take the 105.3's place as the single read.
+    expect(backAt(110.8, 1.3).knockouts).toEqual([]);
+    expect(backAt(110.8, 1.3).points.map((p) => p[1])).toEqual([0, 90, 110.8]);
   });
 
   it('changes nothing without a lost stock, or on the last one', () => {
