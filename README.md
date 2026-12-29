@@ -106,6 +106,16 @@ flowchart LR
   on its own, and the confirm card warns when the two counts contradict each
   other. Saved frames get a colour-corrected copy that uses the white percent
   digits as reference. Design, results and limits: `plans/012-percent-reader.md`.
+- **Damage chart**: confirming a capture card links the logged match to its
+  percent timeline (`DATA_DIR/vision/match_links.json`; the match CSV is
+  unchanged). A linked match's row gets a chart button, in the session feed,
+  the see-all list and past sessions. It opens two stepped lines, one per
+  player: up with each hit, down to zero at each lost stock. Above the plot is
+  the last percent read before each lost stock. That number is a floor, because
+  the hit that takes a stock is often too quick to read: on the first recording
+  one in three was low. A timeline that joined late, was interrupted, or did
+  not see the end says so and claims less. Deleting or undoing a match drops
+  its link.
 - **Session tracking**: games auto-group into sessions (a 4+ hour gap starts a
   new one)
 - **Statistics dashboard**: H2H tug of war (all-time against the last 50), the
@@ -216,6 +226,7 @@ backend/
   match_tracker.py      # auto-capture: match start/end, votes, when a match is settled
   match_card.py         # auto-capture: who is on which side, and the confirm card
   percent_timelines.py  # auto-capture: stores percent timelines, checks stock counts
+  match_links.py        # auto-capture: which timeline belongs to a logged match
   frame_colour.py       # auto-capture: colour-corrected copies of saved frames
   tools/                # build stage_refs.npz and the digit shapes; score a session
   characters.json       # character roster / metadata
@@ -236,7 +247,8 @@ frontend/src/
   components/ui.tsx     # shared page primitives (PageColumn, Card, StatTile, TierBadge…)
   components/           # CharacterDisplay, Feedback, stats/
   charts/               # every chart. GameCharts loads /api/game_log once per page;
-                        #   stats.ts + overTime.ts do the maths (tested), frame.tsx draws
+                        #   stats.ts + overTime.ts do the maths (tested), frame.tsx draws;
+                        #   damage.ts + damageLayout.ts + Damage*.tsx: one match's damage chart
 frontend/tools/         # replay-percents.mjs: percent timelines and a score from a recording
 docs/DEPLOY.md          # Fly.io runbook
 docs/ROADMAP.md         # public-launch roadmap
