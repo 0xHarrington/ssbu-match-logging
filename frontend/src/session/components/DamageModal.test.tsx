@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../../charts/fixtures/timelines.json';
 import { giveSize, mount } from '../../testing/mount';
@@ -51,6 +52,15 @@ describe('DamageModal', () => {
   it('says so when the percents dispute the logged result', async () => {
     const { text, close } = await open({ ...match, winner: 'Matt' }, { success: true, percents });
     expect(text()).toContain('This doesn’t match the log: the percents have Shayne winning with 1 stock left.');
+    await close();
+  });
+
+  it('offers Retry when the answer has no percents in it', async () => {
+    const { text, retry, close } = await open(match, { success: true }, { success: true, percents });
+    expect(text()).toContain('no percents');
+    await act(async () => retry()?.click());
+    await vi.waitFor(() => expect(text()).toContain('3 stocks lost'));
+    expect(retry()).toBeUndefined();
     await close();
   });
 });

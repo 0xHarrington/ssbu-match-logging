@@ -212,9 +212,12 @@ export const getLinkedMatches = () =>
   request<{ success: boolean; matchIds: string[] }>('/api/percents/linked').then((r) => r.matchIds);
 
 export const getMatchPercents = (matchId: string) =>
-  request<{ success: boolean; percents: LinkedPercents }>(
+  request<{ success: boolean; percents?: LinkedPercents }>(
     `/api/matches/${encodeURIComponent(matchId)}/percents`,
-  ).then((r) => r.percents);
+  ).then((r) => {
+    if (!r.percents) throw new Error('The server’s answer had no percents in it');
+    return r.percents;
+  });
 
 export const getVisionPending = () =>
   request<{ success: boolean; pending: VisionPendingMatch[] }>(
