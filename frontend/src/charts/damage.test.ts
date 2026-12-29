@@ -14,6 +14,21 @@ const linked = (timeline: Timeline, fields: Partial<LinkedPercents> = {}): Linke
   timeline,
   ...fields,
 });
+/** The same match as the reader stores it now: Shayne's 120.4 was read once,
+ *  1.4 s before the 0.0. */
+const hitReadOnce: Timeline = {
+  ...finished,
+  sides: [
+    {
+      ...finished.sides[0],
+      points: finished.sides[0].points.flatMap((point) =>
+        point[1] === 101.9 ? [point, [1798080750.4, 120.4] as const] : [point],
+      ),
+      knockouts: [finished.sides[0].knockouts[0], { at: 1798080750.4, percent: 120.4 }],
+    },
+    finished.sides[1],
+  ],
+};
 const percents = (steps: ReadonlyArray<readonly [number, number]>) => steps.map(([, p]) => p);
 
 describe('damageStory', () => {
@@ -37,6 +52,15 @@ describe('damageStory', () => {
     const drop = steps.findIndex(([, p], i) => i > 0 && p === 0);
     expect(steps[drop - 1][1]).toBe(73.4);
     expect(steps[drop][0]).toBeCloseTo(34.3);
+  });
+
+  it('shows a last hit that was read only once until the 0.0 is read', () => {
+    const { steps, lost } = damageStory(linked(hitReadOnce)).lines.Shayne;
+    const hit = steps.findIndex(([, p]) => p === 120.4);
+    expect(percents(steps.slice(hit - 1, hit + 3))).toEqual([101.9, 120.4, 0, 20.4]);
+    expect(steps[hit][0]).toBeCloseTo(104.4);
+    expect(steps[hit + 1][0]).toBeCloseTo(105.8);
+    expect(lost[1]).toEqual(steps[hit]);
   });
 
   it('leaves the last knockout without a return to zero', () => {
@@ -90,6 +114,15 @@ describe('percentAt', () => {
     expect(percentAt(Matt, 7.7)).toBe(13.8);
     expect(percentAt(Matt, 34)).toBe(73.4);
     expect(percentAt(Matt, 34.4)).toBe(0);
+  });
+
+  it('gives a last hit that was read only once at the knockout', () => {
+    const once = damageStory(linked(hitReadOnce)).lines.Shayne;
+    expect(percentAt(once, 104)).toBe(101.9);
+    expect(percentAt(once, once.lost[1][0])).toBe(120.4);
+    // The arrow keys move by whole seconds.
+    expect(percentAt(once, 105)).toBe(120.4);
+    expect(percentAt(once, 106)).toBe(0);
   });
 
   it('has none after the last read, or before the first', () => {
