@@ -16,11 +16,13 @@
 
 /* --- Match rows with a chart button --- */
 .match-row-with-chart { container-type: inline-size; }
-.match-row-buttons { display: flex; flex: 0 0 auto; gap: 10px; }
+/* Side by side, the buttons sit closer than the row's own 10px gap, so that more
+   pairs of names stay on one line in the session card. */
+.match-row-buttons { display: flex; flex: 0 0 auto; gap: 4px; margin-left: -6px; }
 /* On a phone the names take two lines, and two stacked buttons are just as tall
    as the row then is. Stacking leaves the names the room they'd have with one. */
 @container (max-width: 280px) {
-  .match-row-buttons { flex-direction: column; gap: 4px; }
+  .match-row-buttons { flex-direction: column; margin-left: 0; }
 }
 
 /* --- Log card --- */
