@@ -455,12 +455,16 @@ def test_a_timeline_must_end_shortly_before_its_card(
     assert phone.linked() == ([match_id] if found else [])
 
 
-def test_the_nearest_of_two_close_timelines_wins(phone: Phone) -> None:
+@pytest.mark.parametrize("ends", [(985.0, 960.0), (960.0, 985.0)])
+def test_the_nearest_of_two_close_timelines_wins(
+    phone: Phone, ends: tuple[float, float]
+) -> None:
+    # Files are listed by start time, so the nearest is once the first, once the last.
     match_id = phone.confirm_id(queued_at=1000.0)
-    phone.send_timeline(startedAt=900.0, endedAt=985.0)
-    phone.send_timeline(startedAt=950.0, endedAt=960.0)
+    phone.send_timeline(startedAt=900.0, endedAt=ends[0])
+    phone.send_timeline(startedAt=950.0, endedAt=ends[1])
     timeline = phone.read(match_id)[1]["percents"]["timeline"]
-    assert timeline["startedAt"] == 900.0
+    assert timeline["endedAt"] == 985.0
 
 
 def test_a_timeline_ending_before_the_card_beats_a_nearer_one_after_it(
