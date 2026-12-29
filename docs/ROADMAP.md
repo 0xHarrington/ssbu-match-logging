@@ -224,8 +224,9 @@ suit line plots and pulled attention from the numbers. ECharts did not come back
   `/api/matches/<id>/percents`). Two stepped lines on one axis, with the last
   read before each lost stock in text above the plot and a dot in the player's
   colour beside every number on it. `damage.ts` decides what a timeline may
-  claim (nothing about stocks when it joined late, was interrupted or missed
-  the end); `damageLayout.ts` does the geometry. It is not on the tearsheet.
+  claim: no stock count when it joined late or was interrupted, and no final
+  knockout or winner when the end was not seen. `damageLayout.ts` does the
+  geometry. It is not on the tearsheet.
 - **Known data gap:** about 220 games from Oct–Nov 2025 have a unix timestamp in the
   `stage` column. `/api/game_log` treats them as `No Stage`; the CSV is unchanged.
 - **Unused endpoints:** the timeline and heatmap routes (per user, per character, and

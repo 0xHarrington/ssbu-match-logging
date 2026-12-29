@@ -114,7 +114,7 @@ cd frontend && node tools/replay-percents.mjs VIDEO TRUTH.json OUT_DIR 6
 | Check | Result |
 |---|---|
 | Matches found | 40 of 40, none extra, in both runs |
-| Winner's stocks, six pieces side by side (about 5 min) | 36 of 38 right, 2 left open, none wrong |
+| Winner's stocks, six pieces side by side (about 4 min) | 36 of 38 right, 2 left open, none wrong |
 | Winner's stocks, one uncut pass (about 16 min) | 35 of 38 right, 3 left open, none wrong |
 | Same command twice | identical timelines |
 | Last read before a knockout against the picture, 48 knockouts read by eye | 32 exact, 16 low, none high |
@@ -130,8 +130,9 @@ cd frontend && node tools/replay-percents.mjs VIDEO TRUTH.json OUT_DIR 6
   a hit that landed 0.6 s or less before the meter went blank. In 10 of the 16
   the reader got the right number once and dropped it, because a percent counts
   only when it repeats. Believing a lone last read before a blank would have
-  fixed those 10 and changed none of the 60 checked. That rule is not built: it
-  needs the simulated-trouble table above run against it first.
+  fixed those 10 and one of the two low last percents, and broken none of the
+  60 checked. That rule is not built: it needs the simulated-trouble table above
+  run against it first.
 
 ## Link and chart, 2026-12-29
 
