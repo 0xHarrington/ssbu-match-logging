@@ -575,7 +575,8 @@ def create_vision_service(
         session, number = item.get("captureSessionId"), item.get("matchNumber")
         if not item.get("reading") or session is None or number is None:
             return None
-        return disagreement(item, timelines.for_match(session, number))
+        card = (session, number, item["createdAt"])
+        return disagreement(item, timelines.for_card(card))
 
     @bp.route("/pending", methods=["GET"])
     def vision_pending() -> Any:
