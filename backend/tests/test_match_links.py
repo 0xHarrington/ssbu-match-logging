@@ -352,3 +352,38 @@ def test_an_edit_keeps_the_link(phone: Phone) -> None:
     assert res.status_code == 200
     assert phone.links() == before
     assert phone.read(match_id)[0] == 200
+
+
+def test_delete_drops_only_that_link_and_no_timeline(
+    phone: Phone, appmod: ModuleType
+) -> None:
+    kept, deleted = phone.confirm_id(matchNumber=4), phone.confirm_id(matchNumber=5)
+    phone.send_timeline(matchNumber=5)
+    assert phone.client.delete(f"/api/matches/{deleted}").status_code == 200
+    assert phone.links().keys() == {kept}
+    assert phone.read(deleted) == (404, NO_TIMELINE)
+    assert len(list(Path(appmod.percent_store.folder).iterdir())) == 1
+
+
+def test_undo_drops_the_link_of_the_match_it_removed(
+    phone: Phone, appmod: ModuleType
+) -> None:
+    kept, undone = phone.confirm_id(matchNumber=4), phone.confirm_id(matchNumber=5)
+    phone.send_timeline(matchNumber=5)
+    res = phone.client.post("/api/undo_last_game")
+    assert res.get_json()["removed"]["match_id"] == undone
+    assert phone.links().keys() == {kept}
+    assert phone.read(undone) == (404, NO_TIMELINE)
+    assert len(list(Path(appmod.percent_store.folder).iterdir())) == 1
+
+
+def test_a_failed_drop_does_not_fail_the_delete(
+    phone: Phone, appmod: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full_disk(path: str, write: Any) -> None:
+        raise OSError("No space left on device")
+
+    match_id = phone.confirm_id()
+    monkeypatch.setattr(appmod.match_links, "_replace", full_disk)
+    assert phone.client.delete(f"/api/matches/{match_id}").status_code == 200
+    assert match_id not in set(phone.rows()["match_id"])
