@@ -142,7 +142,7 @@ of these must hold:
 |---|---|
 | The 0.0 comes back 1.25 to 1.55 s after the read | The blank is an animation of fixed length, 1.3 s by eye in 40 of 47 knockouts. After a longer gap the digits stood a while longer, and another hit may have gone unread: that is what happened in matches 7, 14, 25 and 40 |
 | It is 1 to 40 above the believed percent | All but one of 2,128 believed rises were 1.2 to 37.7. A tenths digit misread, or a first digit lost or added, falls outside |
-| Its tenths digit is not an 8 | Digits still settling are often read that way. Of single rises in mid-stock, 36 of 82 ending in 8 were too high, and none of 128 others |
+| Its tenths digit is not an 8 | Digits still settling are often read that way. Of single rises in mid-stock, 36 of 82 ending in 8 were too high. None of the 128 others overshot, but 6 were misreads just under the settled value, such as 13.6 before 13.8 |
 
 With two different single reads the later one counts. If the old percent is read
 again, the single read is dropped. It adds a point and sets the time and percent
@@ -169,7 +169,10 @@ of a knockout that was already counted, and nothing else.
   digit wrong, put in right after the last percent, 1,219 made the knockout too
   high, by a median of 6. None changed a winner or a stock count, and none of the
   21 changed knockouts is one.
-- The limits come from the same night they were tested on.
+- The limits come from the same night they were tested on, and the 48 knockouts
+  are the ones the rule was fitted to. It changed 10 of those 48 but only 11 of
+  the 96 not checked, so more of those are probably still low: about 26 of all
+  144, nearer one in six than the 6 of 48 suggests.
 
 ## Link and chart, 2026-12-29
 
@@ -190,13 +193,17 @@ of a knockout that was already counted, and nothing else.
 - **Chart.** `GET /api/percents/linked` lists the matches with a timeline, and
   their rows get a chart button; `GET /api/matches/<id>/percents` serves one.
   The chart calls its numbers "last read before each lost stock" and says they
-  are a floor. It gives no stock count for a timeline that joined late or was
-  interrupted, and no final knockout when the end was not seen.
+  can be low, or high after a misread. A last hit that was read only once holds
+  until the 0.0 is read, so that the line and the readout show it; any other
+  line drops at the last read. It gives no stock count for a timeline that
+  joined late or was interrupted, and no final knockout when the end was not
+  seen.
 
 ## Limits
 
-- A knockout percent is a floor: one in eight was low on this recording, one
-  night (see above). A misread just before the blank could make one too high.
+- A knockout percent can be wrong either way. 6 of the 48 checked on this
+  recording, one night, were low (see above). None was high, but a misread just
+  before the blank can make one so: 90.0 read once as 96.0 is stored as 96.0.
 - A card queued more than 45 s after its match ended gets no chart. The window
   is set from one night's card timing and no live session.
 - After a server restart mid-session the capture page's list of matches shows
