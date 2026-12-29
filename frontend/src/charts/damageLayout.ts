@@ -49,7 +49,17 @@ export const CROSS = 5;
 /** The dot beside a label, and the ring that keeps it clear of a line. */
 export const DOT = { radius: 3, ring: 1.5 } as const;
 
-export const plotHeight = (width: number): number => (width < 480 ? 240 : 330);
+/** A modal takes 90% of the screen (ModalShell). Its header and the readout
+ *  above the plot come off that. */
+const MODAL_SHARE = 0.9;
+const ABOVE_PLOT = 132;
+const LOWEST_PLOT = 150;
+
+/** On a short screen, low enough to show whole together with its readout. */
+export function plotHeight(width: number, screen = Infinity): number {
+  const room = Math.floor(screen * MODAL_SHARE) - ABOVE_PLOT;
+  return Math.min(width < 480 ? 240 : 330, Math.max(LOWEST_PLOT, room));
+}
 
 /** IBM Plex Mono at 12 px. */
 const CHAR_WIDTH = 7.2;
@@ -167,8 +177,7 @@ export function placeLabels(marks: readonly Mark[], paths: readonly Path[], area
 
 const PLAYERS: readonly Player[] = ['Matt', 'Shayne'];
 
-export function damagePlot(story: DamageStory, width: number): DamagePlot {
-  const height = plotHeight(width);
+export function damagePlot(story: DamageStory, width: number, height = plotHeight(width)): DamagePlot {
   const [x0, x1] = [MARGIN.left, width - MARGIN.right];
   const lines = PLAYERS.map((player) => story.lines[player]);
   const top = percentTop(lines.flatMap(({ steps }) => steps.map(([, percent]) => percent)));

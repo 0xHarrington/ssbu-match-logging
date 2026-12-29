@@ -10,6 +10,7 @@ interface DamagePlotProps {
   story: DamageStory;
   order: readonly Player[];
   width: number;
+  height?: number;
   /** The moment pointed at, in seconds. */
   at: number | null;
 }
@@ -39,9 +40,8 @@ function PlotLabel({ label }: { label: PlacedLabel }) {
   );
 }
 
-export function DamagePlot({ story, order, width, at }: DamagePlotProps) {
-  const { x, y, percentTicks, timeTicks, paths, labels } = damagePlot(story, width);
-  const height = plotHeight(width);
+export function DamagePlot({ story, order, width, height = plotHeight(width), at }: DamagePlotProps) {
+  const { x, y, percentTicks, timeTicks, paths, labels } = damagePlot(story, width, height);
   const bottom = height - MARGIN.bottom;
   // Whoever reads first is drawn last, on top.
   const backToFront = [...order].reverse();

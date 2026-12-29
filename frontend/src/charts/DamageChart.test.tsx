@@ -117,6 +117,31 @@ describe('DamageChart', () => {
     expect(complained).not.toHaveBeenCalled();
     await close();
   });
+
+  it('draws a lower plot on a phone on its side', async () => {
+    const heightOn = async (width: number, screen: number) => {
+      giveSize(width, screen);
+      const { page, close } = await mount(chart(storyOf(finished)));
+      const height = Number(page.querySelector('svg')?.getAttribute('height'));
+      await close();
+      vi.restoreAllMocks();
+      return height;
+    };
+    expect(await heightOn(752, 900)).toBe(330);
+    expect(await heightOn(752, 390)).toBe(plotHeight(752, 390));
+    expect(plotHeight(752, 390)).toBeLessThan(330);
+  });
+
+  it('follows the screen when it turns', async () => {
+    giveSize(752, 390);
+    const { page, close } = await mount(chart(storyOf(finished)));
+    const height = () => Number(page.querySelector('svg')?.getAttribute('height'));
+    const low = height();
+    giveSize(752, 900);
+    await act(async () => window.dispatchEvent(new Event('resize')));
+    expect(height()).toBeGreaterThan(low);
+    await close();
+  });
 });
 
 // Worked out from the stored timeline alone, so that a line, colour or figure

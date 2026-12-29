@@ -8,6 +8,7 @@ import {
   percentTicks,
   percentTop,
   placeLabels,
+  plotHeight,
   polyline,
   timeTicks,
   touches,
@@ -41,6 +42,26 @@ describe('axes', () => {
     expect(timeTicks(230, 190)).toEqual([0, 60, 120, 180]);
     expect(timeTicks(230, 150)).toEqual([0, 120]);
     expect(timeTicks(0, 250)).toEqual([0]);
+  });
+});
+
+describe('plotHeight', () => {
+  it('goes by the width when the screen is tall enough', () => {
+    expect(plotHeight(296, 844)).toBe(240);
+    expect(plotHeight(226, 568)).toBe(240);
+    expect(plotHeight(776, 900)).toBe(330);
+  });
+
+  it('fits the readout and the plot in the modal of a phone on its side', () => {
+    // What the modal shows below its header, less the readout’s 38 px.
+    expect(plotHeight(752, 390)).toBeLessThanOrEqual(261 - 38);
+    expect(plotHeight(476, 320)).toBeLessThanOrEqual(198 - 38);
+    expect(plotHeight(752, 390)).toBeGreaterThan(200);
+  });
+
+  it('stops shrinking while there is still a plot to read', () => {
+    expect(plotHeight(476, 200)).toBe(150);
+    expect(plotHeight(476, 0)).toBe(150);
   });
 });
 
@@ -120,9 +141,9 @@ describe('placeLabels', () => {
 });
 
 describe('damagePlot', () => {
-  it.each([226, 296, 476, 640, 776])('keeps every label of real matches apart at %d px', (width) => {
+  it.each([[226, 240], [296, 240], [476, 156], [640, 330], [776, 330], [752, 219]])('keeps every label of real matches apart at %d by %d px', (width, height) => {
     for (const timeline of [finished, bothOut]) {
-      const { labels } = damagePlot(storyOf(timeline), width);
+      const { labels } = damagePlot(storyOf(timeline), width, height);
       const boxes = labels.map(boxOf);
       boxes.forEach((box, i) => {
         expect(boxes.slice(i + 1).filter((other) => touches(box, other))).toEqual([]);

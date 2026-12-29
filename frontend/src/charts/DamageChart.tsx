@@ -1,6 +1,7 @@
 // One match's damage: the figures, the two lines, and a readout of any moment.
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { formatClock } from '../capture/replay';
+import { useScreenHeight } from '../hooks/useScreenHeight';
 import type { Player } from '../types';
 import { READ_LIMITS, percentAt, summaryOf, type DamageStory } from './damage';
 import { MARGIN, plotHeight } from './damageLayout';
@@ -93,6 +94,8 @@ function Scrubber({ story, order, at, onMove }: {
 
 export function DamageChart({ story, order, fighters, notes }: DamageChartProps) {
   const [at, setAt] = useState<number | null>(null);
+  const screen = useScreenHeight();
+  const heightAt = (width: number) => plotHeight(width, screen);
   return (
     <div>
       <DamageNumbers story={story} order={order} fighters={fighters} />
@@ -101,8 +104,8 @@ export function DamageChart({ story, order, fighters, notes }: DamageChartProps)
       ))}
       <Readout story={story} order={order} at={at} />
       <div style={{ position: 'relative' }}>
-        <ChartFrame height={plotHeight} label={summaryOf(story, order)}>
-          {(width) => <DamagePlot story={story} order={order} width={width} at={at} />}
+        <ChartFrame height={heightAt} label={summaryOf(story, order)}>
+          {(width) => <DamagePlot story={story} order={order} width={width} height={heightAt(width)} at={at} />}
         </ChartFrame>
         <Scrubber story={story} order={order} at={at} onMove={setAt} />
       </div>
