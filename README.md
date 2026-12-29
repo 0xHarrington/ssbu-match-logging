@@ -237,6 +237,7 @@ frontend/src/
   components/           # CharacterDisplay, Feedback, stats/
   charts/               # every chart. GameCharts loads /api/game_log once per page;
                         #   stats.ts + overTime.ts do the maths (tested), frame.tsx draws
+frontend/tools/         # replay-percents.mjs: percent timelines and a score from a recording
 docs/DEPLOY.md          # Fly.io runbook
 docs/ROADMAP.md         # public-launch roadmap
 Dockerfile              # 2-stage build: Vite bundle -> Python runtime
