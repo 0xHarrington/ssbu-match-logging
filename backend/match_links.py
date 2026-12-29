@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 
 Link = dict[str, Any]
 
+# What reading a damaged file raises. An OSError says nothing about its content.
+DAMAGED = (ValueError, RecursionError)
+
 
 def confirmed_sides(card: Mapping[str, Any], logged: Mapping[str, Any]) -> Link:
     """Matt's side once a person has confirmed the card.
@@ -83,7 +86,11 @@ class MatchLinks:
         self._lock = threading.Lock()
 
     def all(self) -> dict[str, Link]:
-        return self._load() or {}
+        try:
+            return self._load()
+        except (OSError, *DAMAGED):
+            logger.warning("links: could not read %s", self.path, exc_info=True)
+            return {}
 
     def remember(self, match_id: str, card: Mapping[str, Any]) -> None:
         """Link a match to the timeline of its card, which carries the confirmed
@@ -94,10 +101,7 @@ class MatchLinks:
         link = {**facts, "linkedAt": datetime.now(UTC).isoformat()}
         try:
             with self._lock:
-                links = self._load()
-                if links is None:  # do not write over what might be repaired
-                    os.replace(self.path, f"{self.path}.unreadable")
-                self._write({**(links or {}), match_id: link})
+                self._write({**self._load_to_extend(), match_id: link})
         except Exception:
             logger.warning("links: could not link match %s", match_id, exc_info=True)
 
@@ -105,14 +109,40 @@ class MatchLinks:
         """Drop the link of a removed match. A failure is only logged."""
         try:
             with self._lock:
-                links = self._load() or {}
+                links = self._load()
                 if match_id in links:
                     self._write({k: v for k, v in links.items() if k != match_id})
         except Exception:
             logger.warning("links: could not unlink match %s", match_id, exc_info=True)
 
-    def _load(self) -> dict[str, Link] | None:
-        """Every well-formed link; None if there is a file but it is unreadable."""
+    def _load_to_extend(self) -> dict[str, Link]:
+        """The links to write back with one more.
+
+        A failed read is tried once more and then raised, so that nothing is written
+        over links that are still there. Only a damaged file is moved aside.
+        """
+        try:
+            try:
+                return self._load()
+            except OSError:
+                logger.warning("links: reading %s again", self.path, exc_info=True)
+                return self._load()
+        except DAMAGED:
+            aside = self._free_name()
+            logger.warning("links: damaged, moved to %s", aside, exc_info=True)
+            os.replace(self.path, aside)
+            return {}
+
+    def _free_name(self) -> str:
+        """Where to keep a damaged file without replacing one kept earlier."""
+        name, count = f"{self.path}.unreadable", 1
+        while os.path.exists(name):
+            count += 1
+            name = f"{self.path}.unreadable.{count}"
+        return name
+
+    def _load(self) -> dict[str, Link]:
+        """Every well-formed link. Raises OSError or one of DAMAGED."""
         try:
             with open(self.path, encoding="utf-8") as f:
                 raw = json.load(f)
@@ -120,9 +150,6 @@ class MatchLinks:
                 raise ValueError("not a JSON object")
         except FileNotFoundError:
             return {}
-        except (OSError, ValueError, RecursionError):
-            logger.warning("links: could not read %s", self.path, exc_info=True)
-            return None
         return {k: v for k, v in raw.items() if _link_facts(v)}
 
     def _write(self, links: Mapping[str, Link]) -> None:

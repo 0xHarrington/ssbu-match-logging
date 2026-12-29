@@ -43,9 +43,12 @@ Label = tuple[int, float]
 # A card is queued 10 to 20 s after play stops (plans/011), about 25 s with a slow
 # read. Matches are 30 s apart and last 30 s, so the match before ended at least
 # 70 s before the card and the match after ends at least 40 s after it. 45 s lies
-# halfway between 20 and 70. A timeline cannot end after its card, so the 5 s are
-# only for the phone's clock, and keep out a thrown game right after the match.
-# Together they allow a clock about 20 s slow or 15 s fast.
+# halfway between 20 and 70, which allows a clock about 20 s slow. A timeline cannot
+# end after its card, so the 5 s are only for a fast phone clock.
+# How fast is not measured. A sure winner closes the card at the second miss, 5 to
+# 10 s after the last knockout (match_tracker.py), and the winner's meter can hold
+# endedAt up about 4 s. So the smallest real gap is probably about 3 s, and the
+# clock may be about 8 s fast. The first live session will settle it.
 ENDS_BEFORE_CARD_SEC = 45
 ENDS_AFTER_CARD_SEC = 5
 
@@ -160,14 +163,18 @@ def _label(timeline: Mapping[str, Any] | None) -> Label | None:
 
 
 def _nearest(ends: Mapping[str, float], queued_at: float) -> str | None:
-    """The file whose match ended nearest to its card, if near enough."""
+    """The file whose match ended nearest to its card, if near enough.
+
+    One that ended after the card counts only if none ended before it.
+    """
     after = {name: ended - queued_at for name, ended in ends.items()}
     near = {
-        name: abs(sec)
+        name: sec
         for name, sec in after.items()
         if -ENDS_BEFORE_CARD_SEC <= sec <= ENDS_AFTER_CARD_SEC
     }
-    return min(near, key=lambda name: near[name], default=None)
+    before = [name for name, sec in near.items() if sec <= 0]
+    return min(before or near, key=lambda name: abs(near[name]), default=None)
 
 
 class PercentStore:

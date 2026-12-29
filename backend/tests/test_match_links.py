@@ -1,5 +1,6 @@
 """Which percent timeline belongs to which logged match."""
 
+import builtins
 import json
 import shutil
 import threading
@@ -115,8 +116,9 @@ def phone(
     appmod: ModuleType, client: Any, data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Phone:
     monkeypatch.setattr(appmod.vision_service, "queue", PendingQueue())
-    for name in ("log.jsonl", "match_links.json"):
-        (data_dir / "vision" / name).unlink(missing_ok=True)
+    vision = data_dir / "vision"
+    for file in (vision / "log.jsonl", *vision.glob("match_links.json*")):
+        file.unlink(missing_ok=True)
     folder = Path(appmod.percent_store.folder)
     shutil.rmtree(folder)
     folder.mkdir()
@@ -461,6 +463,26 @@ def test_the_nearest_of_two_close_timelines_wins(phone: Phone) -> None:
     assert timeline["startedAt"] == 900.0
 
 
+def test_a_timeline_ending_before_the_card_beats_a_nearer_one_after_it(
+    phone: Phone,
+) -> None:
+    match_id = phone.confirm_id(queued_at=1000.0)
+    phone.send_timeline(startedAt=900.0, endedAt=980.0)
+    phone.send_timeline(startedAt=998.0, endedAt=1003.0)
+    timeline = phone.read(match_id)[1]["percents"]["timeline"]
+    assert timeline["startedAt"] == 900.0
+
+
+def test_a_timeline_ending_just_after_the_card_is_served_if_none_ended_before(
+    phone: Phone,
+) -> None:
+    match_id = phone.confirm_id(queued_at=1000.0)
+    phone.send_timeline(startedAt=800.0, endedAt=940.0)  # too early to be a candidate
+    phone.send_timeline(startedAt=950.0, endedAt=1003.0)
+    timeline = phone.read(match_id)[1]["percents"]["timeline"]
+    assert timeline["startedAt"] == 950.0
+
+
 def test_a_link_without_the_time_of_its_card_leads_nowhere(phone: Phone) -> None:
     match_id = phone.confirm_id()
     phone.send_timeline()
@@ -508,6 +530,46 @@ def test_a_corrupt_links_file_breaks_neither_reads_nor_confirm(
     assert phone.linked() == [match_id]
     aside = phone.links_file.with_name("match_links.json.unreadable")
     assert aside.read_text() == damage, "kept for repair by hand"
+
+
+def test_a_second_corrupt_links_file_does_not_replace_the_first_one_kept(
+    phone: Phone,
+) -> None:
+    for damage in ("{first", "{second"):
+        phone.links_file.write_text(damage)
+        phone.confirm_id()
+    kept = phone.links_file.parent.glob("match_links.json.unreadable*")
+    assert {file.read_text() for file in kept} == {"{first", "{second"}
+
+
+def fail_reads(monkeypatch: pytest.MonkeyPatch, path: str, times: int) -> None:
+    """Make the next reads of this file fail as when too many files are open."""
+    real_open, left = builtins.open, [times]
+
+    def flaky_open(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        if str(file) == path and mode == "r" and left[0] > 0:
+            left[0] -= 1
+            raise OSError(24, "Too many open files")
+        return real_open(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", flaky_open)
+
+
+@pytest.mark.parametrize(
+    ("failures", "added"), [(1, {"new"}), (1000, set())], ids=["once", "every time"]
+)
+def test_a_links_file_that_cannot_be_read_keeps_its_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failures: int, added: set[str]
+) -> None:
+    links = MatchLinks(str(tmp_path), _atomic_replace)
+    card = {**CARD, "createdAt": QUEUED_AT, "sidesSure": True}
+    for match_id in ("old0", "old1", "old2"):
+        links.remember(match_id, card)
+    with monkeypatch.context() as patch:
+        fail_reads(patch, links.path, failures)
+        links.remember("new", card)
+    assert links.all().keys() == {"old0", "old1", "old2"} | added
+    assert list(Path(links.path).parent.glob("*.unreadable*")) == []
 
 
 def test_a_link_with_a_wrong_shape_is_ignored(phone: Phone) -> None:
