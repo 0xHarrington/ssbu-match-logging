@@ -1,11 +1,16 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import type { LinkedPercents } from '../types';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { giveSize, mount } from '../testing/mount';
+import type { LinkedPercents, Player } from '../types';
 import { damageStory } from './damage';
 import { DamageChart } from './DamageChart';
 import { DamageNumbers } from './DamageNumbers';
+import { MARGIN, percentTop, plotHeight } from './damageLayout';
 import { DamagePlot } from './DamagePlot';
 import fixture from './fixtures/timelines.json';
+import { PLAYER_FILL } from './theme';
 
 const { finished, bothOut } = fixture as unknown as Record<'finished' | 'bothOut', LinkedPercents['timeline']>;
 const storyOf = (timeline: LinkedPercents['timeline'], mattSide: 'left' | 'right' = 'right') =>
@@ -17,7 +22,15 @@ const numbers = (story: ReturnType<typeof storyOf>) =>
   textOf(renderToStaticMarkup(<DamageNumbers story={story} order={['Matt', 'Shayne']} fighters={FIGHTERS} />));
 const plot = (story: ReturnType<typeof storyOf>, at: number | null = null) =>
   renderToStaticMarkup(<svg><DamagePlot story={story} order={['Matt', 'Shayne']} width={600} at={at} /></svg>);
+const chart = (story: ReturnType<typeof storyOf>) => (
+  <DamageChart story={story} order={['Matt', 'Shayne']} fighters={FIGHTERS} notes={[]} />
+);
 const count = (markup: string, what: string) => markup.split(what).length - 1;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('DamageNumbers', () => {
   it('gives the last read before every lost stock, and the last one of a player still in', () => {
@@ -48,13 +61,16 @@ describe('DamageNumbers', () => {
 describe('wording', () => {
   // A third of the reads before a knockout miss the hit that took the stock, so
   // none of them may be called the percent of the knockout.
-  it('never calls a last read the percent a stock was lost at', () => {
+  it('never calls a last read the percent a stock was lost at', async () => {
+    giveSize(600, 900);
     for (const story of [storyOf(finished), storyOf(bothOut, 'left'), storyOf({ ...finished, interrupted: true })]) {
-      const chart = renderToStaticMarkup(
-        <DamageChart story={story} order={['Matt', 'Shayne']} fighters={FIGHTERS} notes={[]} />,
-      );
-      expect(chart).not.toMatch(/lost at|out at|KO at|knocked out|knockout percent|ended on/i);
-      expect(chart).toContain('the last read is a floor');
+      const { page, close } = await mount(chart(story));
+      // The drawing and its words are only there once the chart has a width.
+      expect(page.querySelector('svg')?.getAttribute('aria-label')).toContain('’s last read before each lost stock: ');
+      expect(page.querySelectorAll('[data-mark="line"]')).toHaveLength(2);
+      expect(page.innerHTML).not.toMatch(/lost at|out at|KO at|knocked out|knockout percent|ended on/i);
+      expect(page.innerHTML).toContain('the last read is a floor');
+      await close();
     }
   });
 });
@@ -71,5 +87,75 @@ describe('DamagePlot', () => {
     expect(count(plot(storyOf(finished)), 'data-mark="moment"')).toBe(0);
     expect(count(plot(storyOf(finished), 60), 'data-mark="moment"')).toBe(2);
     expect(count(plot(storyOf(finished), 130), 'data-mark="moment"')).toBe(1);
+  });
+});
+
+// Worked out from the stored timeline alone, so that a line, colour or figure
+// given to the wrong player shows up.
+describe.each(['left', 'right'] as const)('whose is whose, with Matt on the %s', (mattSide) => {
+  const WIDTH = 600;
+  const HEIGHT = plotHeight(WIDTH);
+  const story = storyOf(finished, mattSide);
+  const sideOf = (player: Player) => finished.sides[(player === 'Matt') === (mattSide === 'left') ? 0 : 1];
+  const since = (at: number) => at - finished.startedAt;
+  const top = percentTop(finished.sides.flatMap(({ points }) => points.map(([, percent]) => percent)));
+  const xAt = (sec: number) =>
+    MARGIN.left + (sec / since(finished.endedAt)) * (WIDTH - MARGIN.left - MARGIN.right);
+  const yAt = (percent: number) =>
+    HEIGHT - MARGIN.bottom - (percent / top) * (HEIGHT - MARGIN.top - MARGIN.bottom);
+  const heldAt = (player: Player, sec: number) =>
+    sideOf(player).points.filter(([at]) => since(at) <= sec).reduce((_, [, percent]) => percent, 0);
+  const PLAYERS: readonly Player[] = ['Matt', 'Shayne'];
+  const marksOf = (at: number | null, what: string) => {
+    const page = document.createElement('div');
+    page.innerHTML = plot(story, at);
+    return [...page.querySelectorAll(what)];
+  };
+
+  it.each(PLAYERS)('draws %s’s reads in their colour, up to their last read', (player) => {
+    const [line, ...others] = marksOf(null, `[data-mark="line"][stroke="${PLAYER_FILL[player]}"]`);
+    expect(others).toEqual([]);
+    const corners = (line.getAttribute('d') ?? '').slice(1).split('L').map((corner) => corner.split(' ').map(Number));
+    const { points, lastSeenAt } = sideOf(player);
+    const percents = points.map(([, percent]) => percent);
+    const [lastX, lastY] = corners[corners.length - 1];
+    expect(lastX).toBeCloseTo(xAt(since(lastSeenAt)), 0);
+    expect(lastY).toBeCloseTo(yAt(percents[percents.length - 1]), 0);
+    expect(Math.min(...corners.map(([, y]) => y))).toBeCloseTo(yAt(Math.max(...percents)), 0);
+  });
+
+  it('puts the cross on the player who went out, in their colour', () => {
+    const out: Player = mattSide === 'left' ? 'Shayne' : 'Matt';
+    const strokes = marksOf(null, '[data-mark="out"] path').map((path) => path.getAttribute('stroke'));
+    expect(strokes[strokes.length - 1]).toBe(PLAYER_FILL[out]);
+  });
+
+  it.each(PLAYERS)('puts %s’s dot on their own line', (player) => {
+    const [dot] = marksOf(60, `[data-mark="moment"][fill="${PLAYER_FILL[player]}"]`);
+    expect(Number(dot.getAttribute('cy'))).toBeCloseTo(yAt(heldAt(player, 60)), 0);
+  });
+
+  it('keys each name with its line’s colour', () => {
+    const page = document.createElement('div');
+    page.innerHTML = renderToStaticMarkup(
+      <DamageNumbers story={story} order={['Matt', 'Shayne']} fighters={FIGHTERS} />,
+    );
+    const keys = [...page.querySelectorAll<HTMLElement>('[aria-hidden]')];
+    expect(keys.map((key) => [key.nextElementSibling?.textContent, key.style.background])).toEqual(
+      PLAYERS.map((player) => [player, PLAYER_FILL[player]]),
+    );
+  });
+
+  it('reads out each player’s own percent', async () => {
+    const { page, close } = await mount(chart(story));
+    const slider = page.querySelector('[role="slider"]');
+    const press = (key: string) =>
+      act(async () => slider?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+    for (let i = 0; i < 6; i++) await press('PageUp');
+    const [matt, shayne] = PLAYERS.map((player) => `${Math.round(heldAt(player, 60))}%`);
+    expect(matt).not.toBe(shayne);
+    expect(slider?.getAttribute('aria-valuetext')).toBe(`1:00, Matt ${matt}, Shayne ${shayne}`);
+    expect(page.textContent).toContain(`1:00${matt}Matt${shayne}Shayne`);
+    await close();
   });
 });
