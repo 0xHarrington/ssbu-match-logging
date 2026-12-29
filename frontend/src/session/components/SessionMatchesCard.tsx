@@ -1,6 +1,7 @@
 // SessionMatchesCard — the 5 most-recent session matches with a "see all"
 // button and per-row edit.
 import MatchRow from './MatchRow';
+import type { MatchCharts } from './ChartButton';
 import type { Match } from '../../types';
 
 interface SessionMatchesCardProps {
@@ -8,9 +9,10 @@ interface SessionMatchesCardProps {
   total: number;
   onSeeAll: () => void;
   onEdit: (match: Match) => void;
+  charts: MatchCharts;
 }
 
-export default function SessionMatchesCard({ matches, total, onSeeAll, onEdit }: SessionMatchesCardProps) {
+export default function SessionMatchesCard({ matches, total, onSeeAll, onEdit, charts }: SessionMatchesCardProps) {
   return (
     <div style={{ background: 'var(--panel)', border: '1px solid var(--line-2)', borderRadius: 18, padding: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
@@ -35,7 +37,7 @@ export default function SessionMatchesCard({ matches, total, onSeeAll, onEdit }:
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
         {matches.slice(0, 5).map((m) => (
-          <MatchRow key={m.match_id} match={m} onEdit={onEdit} />
+          <MatchRow key={m.match_id} match={m} onEdit={onEdit} charts={charts} />
         ))}
       </div>
     </div>

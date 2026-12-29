@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorState, LoadingState } from '../components/Feedback';
 import { useLiveSession } from '../hooks/useLiveSession';
+import { useLinkedPercents } from '../hooks/useLinkedPercents';
 import { useLayoutMode } from '../hooks/useMediaQuery';
 import { getCharacters, undoLastGame } from '../lib/api';
 import { useLogForm, type OnDeckSeed } from './useLogForm';
@@ -14,6 +15,8 @@ import LogCard from './components/LogCard';
 import SessionDetails from './SessionDetails';
 import SeeAllModal from './components/SeeAllModal';
 import EditMatchModal from './components/EditMatchModal';
+import DamageModal from './components/DamageModal';
+import type { MatchCharts } from './components/ChartButton';
 import AutoDetectSheet from './components/AutoDetectSheet';
 import type { Match, Player } from '../types';
 import './session.css';
@@ -27,6 +30,9 @@ export default function SessionPage() {
   const [charUsage, setCharUsage] = useState<CharacterUsage>(EMPTY_USAGE);
   const [modal, setModal] = useState<'all' | null>(null);
   const [editMatch, setEditMatch] = useState<Match | null>(null);
+  const [chartMatch, setChartMatch] = useState<Match | null>(null);
+  const linked = useLinkedPercents(live);
+  const charts: MatchCharts = { ids: linked, open: setChartMatch };
   const [showAuto, setShowAuto] = useState(false);
   const [undo, setUndo] = useState<{ winner: Player } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -124,6 +130,7 @@ export default function SessionPage() {
             wide={layout === 'wide'}
             onSeeAll={() => setModal('all')}
             onEditMatch={setEditMatch}
+            charts={charts}
             onAutoDetect={() => setShowAuto(true)}
           />
         </div>
@@ -138,8 +145,17 @@ export default function SessionPage() {
             setModal(null);
             setEditMatch(m);
           }}
+          charts={{
+            ids: linked,
+            open: (m) => {
+              setModal(null);
+              setChartMatch(m);
+            },
+          }}
         />
       )}
+
+      {chartMatch && <DamageModal match={chartMatch} onClose={() => setChartMatch(null)} />}
 
       {editMatch && (
         <EditMatchModal

@@ -10,6 +10,7 @@ import type {
   AllTimeStats,
   CurrentSession,
   HeadToHeadStats,
+  LinkedPercents,
   LogGamePayload,
   Match,
   MatchupStats,
@@ -205,6 +206,15 @@ export const postPercentTimeline = (timeline: PercentTimelinePayload) =>
     method: 'POST',
     body: JSON.stringify(timeline),
   });
+
+/** Ids of the logged matches that have a percent timeline. */
+export const getLinkedMatches = () =>
+  request<{ success: boolean; matchIds: string[] }>('/api/percents/linked').then((r) => r.matchIds);
+
+export const getMatchPercents = (matchId: string) =>
+  request<{ success: boolean; percents: LinkedPercents }>(
+    `/api/matches/${encodeURIComponent(matchId)}/percents`,
+  ).then((r) => r.percents);
 
 export const getVisionPending = () =>
   request<{ success: boolean; pending: VisionPendingMatch[] }>(

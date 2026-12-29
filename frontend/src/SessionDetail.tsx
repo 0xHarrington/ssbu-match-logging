@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import CharacterDisplay from './components/CharacterDisplay';
 import MatchEditorModal, { type EditableMatch } from './components/MatchEditorModal';
 import { LoadingState, ErrorState } from './components/Feedback';
 import { stageImages } from './lib/stages';
 import { PageColumn, SectionTitle, Card, GlowPanel } from './components/ui';
+import { useLinkedPercents } from './hooks/useLinkedPercents';
+import ChartButton from './session/components/ChartButton';
+import DamageModal from './session/components/DamageModal';
 import { SplitBar } from './session/components/bars';
 import { clockTime, sessionDisplayName, formatDuration, matchTime, parseStocks, stocksLabel } from './session/format';
 import { NightStory, type StoryGame } from './charts/Leads';
@@ -48,6 +51,9 @@ const CHAR_KEY = { Shayne: 'shayne_character', Matt: 'matt_character' } as const
 const CHARS_KEY = { Shayne: 'shayne_characters', Matt: 'matt_characters' } as const satisfies Record<Player, string>;
 const CSS_COLOR: Record<Player, string> = { Shayne: 'var(--shayne)', Matt: 'var(--matt)' };
 
+/** Takes the same room on a match without a chart, so the columns line up. */
+const CHART_BUTTON: CSSProperties = { width: 24, padding: 5, boxSizing: 'border-box', background: 'none', border: 'none', color: 'var(--gray)', lineHeight: 1 };
+
 function SessionDetail() {
   const { home, away } = useViewer();
   const { session_id } = useParams<{ session_id: string }>();
@@ -58,6 +64,9 @@ function SessionDetail() {
   const [matchesLoading, setMatchesLoading] = useState(true);
   const [matchesError, setMatchesError] = useState<string | null>(null);
   const [editingMatch, setEditingMatch] = useState<EditableMatch | null>(null);
+  const [chartMatch, setChartMatch] = useState<EditableMatch | null>(null);
+  const linked = useLinkedPercents(matches.length > 0 ? matches : null);
+  const anyLinked = matches.some((m) => linked.has(m.match_id));
   const [allTimeRate, setAllTimeRate] = useState<number | null>(null);
 
   // Only a reference mark beside this session's score, so the page does without
@@ -447,6 +456,11 @@ function SessionDetail() {
                 <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)', minWidth: 44, textAlign: 'right' }}>
                   {stocksLabel(match.stocks_remaining ?? null)}
                 </span>
+                {linked.has(match.match_id) ? (
+                  <ChartButton onClick={() => setChartMatch(match)} style={{ ...CHART_BUTTON, cursor: 'pointer' }} />
+                ) : (
+                  anyLinked && <span style={CHART_BUTTON} />
+                )}
                 <button
                   type="button"
                   aria-label="Edit match"
@@ -469,6 +483,8 @@ function SessionDetail() {
           })}
         </Card>
       </div>
+
+      {chartMatch && <DamageModal match={chartMatch} onClose={() => setChartMatch(null)} />}
 
       {editingMatch && (
         <MatchEditorModal
