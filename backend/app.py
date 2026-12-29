@@ -17,6 +17,7 @@ from auth import (  # noqa: E402
     require_site_auth,
 )
 from game_data import EASTERN, GameDataManager  # noqa: F401, E402
+from match_links import create_link_blueprint  # noqa: E402
 from percent_timelines import (  # noqa: E402
     PercentStore,
     create_percent_blueprint,
@@ -25,7 +26,7 @@ from routes_charts import bp as charts_bp  # noqa: E402
 from routes_matches import bp as matches_bp  # noqa: E402
 from routes_players import bp as players_bp  # noqa: E402
 from routes_sessions import bp as sessions_bp  # noqa: E402
-from runtime import DATA_DIR, data_manager  # noqa: E402
+from runtime import DATA_DIR, data_manager, match_links  # noqa: E402
 from storage import _atomic_replace, _atomic_write_csv  # noqa: F401, E402
 from vision import create_vision_service  # noqa: E402
 
@@ -42,10 +43,11 @@ logger = logging.getLogger(__name__)
 # Percent timelines read by the capture page (plans/012) check its cards.
 percent_store = PercentStore(DATA_DIR, _atomic_replace)
 vision_service = create_vision_service(
-    data_manager, DATA_DIR, percent_store, atomic_replace=_atomic_replace
+    data_manager, DATA_DIR, percent_store, match_links, atomic_replace=_atomic_replace
 )
 app.register_blueprint(vision_service.blueprint)
 app.register_blueprint(create_percent_blueprint(percent_store))
+app.register_blueprint(create_link_blueprint(match_links, percent_store))
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(charts_bp)

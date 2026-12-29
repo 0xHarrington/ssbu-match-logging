@@ -2,6 +2,8 @@
 
 import json
 import shutil
+import threading
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -10,6 +12,9 @@ import pandas as pd
 import pytest
 
 import game_data
+from match_links import MatchLinks
+from percent_timelines import PercentStore
+from storage import _atomic_replace
 from vision import PendingQueue
 
 SESSION = "11111111-2222-3333-4444-555555555555"
@@ -30,6 +35,21 @@ LOGGED_FIELDS = (
     "stocksRemaining",
     "stage",
 )
+SIDE = {"points": [[10.0, 0.0], [12.3, 15.1]], "knockouts": [], "lastSeenAt": 60.0}
+TIMELINE: dict[str, Any] = {
+    "captureSessionId": SESSION,
+    "matchNumber": 4,
+    "startedAt": 10.0,
+    "endedAt": 60.0,
+    "joinedLate": False,
+    "interrupted": False,
+    "endSeen": True,
+    "stocksLost": [3, 1],
+    "winner": 1,
+    "stocksLeft": 2,
+    "sides": [SIDE, SIDE],
+}
+NO_TIMELINE = {"success": False, "message": "No timeline"}
 
 
 class Phone:
@@ -39,11 +59,33 @@ class Phone:
         self.service = appmod.vision_service
         self.client = client
         self.csv = data_dir / "game_results.csv"
+        self.links_file = data_dir / "vision" / "match_links.json"
 
     def confirm(self, edits: dict[str, Any] | None = None, **card: Any) -> Any:
         item = self.service.queue.add({**CARD, **card}, None)
         final = {**{k: item[k] for k in LOGGED_FIELDS}, **(edits or {})}
         return self.client.post(f"/api/vision/pending/{item['id']}/confirm", json=final)
+
+    def confirm_id(self, **card: Any) -> str:
+        assert self.confirm(**card).status_code == 200
+        return self.confirm_event()["matchId"]
+
+    def send_timeline(self, **fields: Any) -> dict[str, Any]:
+        timeline = {**TIMELINE, **fields}
+        assert self.client.post("/api/percents", json=timeline).status_code == 200
+        return timeline
+
+    def links(self) -> dict[str, Any]:
+        return json.loads(self.links_file.read_text())
+
+    def read(self, match_id: str) -> tuple[int, dict[str, Any]]:
+        res = self.client.get(f"/api/matches/{match_id}/percents")
+        return res.status_code, res.get_json()
+
+    def linked(self) -> list[str]:
+        body = self.client.get("/api/percents/linked").get_json()
+        assert body.keys() == {"success", "matchIds"} and body["success"]
+        return body["matchIds"]
 
     def rows(self) -> pd.DataFrame:
         return pd.read_csv(self.csv, dtype=str, keep_default_na=False)
@@ -92,3 +134,221 @@ def test_the_id_is_right_when_loading_the_log_drops_the_new_row(phone: Phone) ->
     # pandas reads "N/A" back as a missing name, and _load_data drops such rows.
     assert phone.confirm(edits={"mattCharacter": "N/A"}).status_code == 200
     assert phone.confirm_event()["matchId"] == phone.id_of("N/A")
+
+
+# --- confirming writes the link --------------------------------------------
+
+
+def test_confirm_links_the_match_to_its_timeline(phone: Phone) -> None:
+    match_id = phone.confirm_id()
+    link = phone.links()[match_id]
+    linked_at = datetime.fromisoformat(link.pop("linkedAt"))
+    assert linked_at.utcoffset() == timedelta(0)
+    assert abs(datetime.now(UTC) - linked_at) < timedelta(minutes=1)
+    assert link == {"captureSessionId": SESSION, "matchNumber": 4, "mattSide": "left"}
+    assert match_id == phone.id_of("Captain Falcon")
+
+
+def test_the_confirm_event_says_which_timeline(phone: Phone) -> None:
+    phone.confirm(mattSide="right")
+    event = phone.confirm_event()
+    assert event["captureSessionId"] == SESSION
+    assert (event["matchNumber"], event["mattSide"]) == (4, "right")
+
+
+def test_two_confirms_in_a_row_keep_both_links(phone: Phone) -> None:
+    first = phone.confirm_id(matchNumber=4)
+    second = phone.confirm_id(matchNumber=5)
+    assert first != second
+    assert {k: v["matchNumber"] for k, v in phone.links().items()} == {
+        first: 4,
+        second: 5,
+    }
+
+
+def test_links_written_at_the_same_time_are_all_kept(tmp_path: Path) -> None:
+    links = MatchLinks(str(tmp_path), _atomic_replace)
+    writers = [
+        threading.Thread(target=links.remember, args=(f"match{i}", CARD))
+        for i in range(8)
+    ]
+    for writer in writers:
+        writer.start()
+    for writer in writers:
+        writer.join(timeout=10)
+    assert links.all().keys() == {f"match{i}" for i in range(8)}
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        {"matchNumber": None},
+        {"captureSessionId": None},
+        {"captureSessionId": ""},
+        {"mattSide": None},
+    ],
+)
+def test_a_card_without_the_facts_is_logged_but_not_linked(
+    phone: Phone, missing: dict[str, Any]
+) -> None:
+    before = len(phone.rows())
+    match_id = phone.confirm_id(**missing)
+    assert len(phone.rows()) == before + 1
+    assert not phone.links_file.exists()
+    assert phone.read(match_id) == (404, NO_TIMELINE)
+
+
+def test_a_failed_link_write_still_logs_the_match(
+    phone: Phone, appmod: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full_disk(path: str, write: Any) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(appmod.match_links, "_replace", full_disk)
+    before = len(phone.rows())
+    res = phone.confirm()
+    assert res.status_code == 200 and res.get_json()["success"]
+    assert len(phone.rows()) == before + 1
+    assert phone.service.queue.list() == []
+    assert not phone.links_file.exists()
+
+
+def test_the_match_log_keeps_its_columns(phone: Phone) -> None:
+    before = phone.csv.read_text().splitlines()[0]
+    phone.confirm()
+    assert phone.csv.read_text().splitlines()[0] == before
+
+
+# --- reading ---------------------------------------------------------------
+
+
+def test_a_timeline_that_arrives_after_the_confirm_is_served(phone: Phone) -> None:
+    match_id = phone.confirm_id()
+    assert phone.read(match_id) == (404, NO_TIMELINE)
+    assert phone.linked() == []
+
+    timeline = phone.send_timeline()
+    percents = {"matchId": match_id, "mattSide": "left", "timeline": timeline}
+    assert phone.read(match_id) == (200, {"success": True, "percents": percents})
+    assert phone.linked() == [match_id]
+
+
+def test_matts_side_is_kept_per_match(phone: Phone) -> None:
+    left = phone.confirm_id(matchNumber=4, mattSide="left")
+    right = phone.confirm_id(matchNumber=5, mattSide="right")
+    phone.send_timeline(matchNumber=4)
+    phone.send_timeline(matchNumber=5, startedAt=70.0, endedAt=130.0)
+    assert phone.read(left)[1]["percents"]["mattSide"] == "left"
+    assert phone.read(right)[1]["percents"]["mattSide"] == "right"
+
+
+def test_linked_lists_only_matches_whose_own_timeline_is_there(phone: Phone) -> None:
+    here = phone.confirm_id(matchNumber=4)
+    phone.confirm_id(matchNumber=5)
+    phone.confirm_id(captureSessionId="another-session")
+    phone.send_timeline(matchNumber=4)
+    phone.send_timeline(captureSessionId="never-confirmed")
+    assert phone.linked() == [here]
+
+
+def test_linked_notices_a_replaced_and_a_removed_timeline(
+    phone: Phone, appmod: ModuleType
+) -> None:
+    match_id = phone.confirm_id()
+    phone.send_timeline(matchNumber=None)
+    assert phone.linked() == []
+    phone.send_timeline(matchNumber=4)
+    assert phone.linked() == [match_id]
+    for file in Path(appmod.percent_store.folder).iterdir():
+        file.unlink()
+    assert phone.linked() == []
+    assert phone.read(match_id) == (404, NO_TIMELINE)
+
+
+def test_linked_parses_each_file_once_and_only_for_linked_sessions(
+    phone: Phone, appmod: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    match_id = phone.confirm_id()
+    phone.send_timeline()
+    phone.send_timeline(captureSessionId="never-confirmed")
+    parsed: list[str] = []
+    real_load = PercentStore._load
+
+    def counting_load(store: PercentStore, name: str) -> dict[str, Any] | None:
+        parsed.append(name)
+        return real_load(store, name)
+
+    monkeypatch.setattr(PercentStore, "_load", counting_load)
+    assert [phone.linked() for _ in range(3)] == [[match_id]] * 3
+    assert parsed == [f"000000000010_{SESSION}.json"]
+
+
+def test_a_damaged_timeline_counts_as_absent(phone: Phone, appmod: ModuleType) -> None:
+    match_id = phone.confirm_id()
+    phone.send_timeline()
+    (file,) = Path(appmod.percent_store.folder).iterdir()
+    file.write_text("{")
+    assert phone.linked() == []
+    assert phone.read(match_id) == (404, NO_TIMELINE)
+
+
+@pytest.mark.parametrize(
+    "match_id", ["nope", "..", "%2e%2e%2fmatch_links", "a%00b", "' OR 1=1 --"]
+)
+def test_an_unknown_or_hostile_id_finds_nothing(phone: Phone, match_id: str) -> None:
+    phone.confirm()
+    phone.send_timeline()
+    res = phone.client.get(f"/api/matches/{match_id}/percents")
+    assert res.status_code == 404
+
+
+def test_the_reads_need_the_same_login_as_their_neighbours(
+    phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SITE_PASSWORD", "secret")
+    for url in ("/api/matches/x/percents", "/api/percents/linked", "/api/matches"):
+        assert phone.client.get(url).status_code == 401
+    ok = phone.client.get("/api/percents/linked", auth=("matt", "secret"))
+    assert ok.status_code == 200
+
+
+# --- a bad links file ------------------------------------------------------
+
+
+@pytest.mark.parametrize("damage", ["{not json", "[1, 2]", "", "[" * 100_000])
+def test_a_corrupt_links_file_breaks_neither_reads_nor_confirm(
+    phone: Phone, damage: str
+) -> None:
+    phone.links_file.write_text(damage)
+    assert phone.linked() == []
+    assert phone.read("anything") == (404, NO_TIMELINE)
+
+    match_id = phone.confirm_id()
+    phone.send_timeline()
+    assert phone.linked() == [match_id]
+    aside = phone.links_file.with_name("match_links.json.unreadable")
+    assert aside.read_text() == damage, "kept for repair by hand"
+
+
+def test_a_link_with_a_wrong_shape_is_ignored(phone: Phone) -> None:
+    match_id = phone.confirm_id()
+    phone.send_timeline()
+    good = phone.links()
+    bad = {"a": 1, "b": {}, "c": {**good[match_id], "mattSide": "up"}}
+    phone.links_file.write_text(json.dumps({**bad, **good}))
+    assert phone.linked() == [match_id]
+    assert phone.read("c") == (404, NO_TIMELINE)
+
+
+# --- after the match is logged ---------------------------------------------
+
+
+def test_an_edit_keeps_the_link(phone: Phone) -> None:
+    match_id = phone.confirm_id()
+    phone.send_timeline()
+    before = phone.links()
+    edits = {"winner": "Shayne", "mattCharacter": "Fox"}
+    res = phone.client.put(f"/api/matches/{match_id}", json=edits)
+    assert res.status_code == 200
+    assert phone.links() == before
+    assert phone.read(match_id)[0] == 200

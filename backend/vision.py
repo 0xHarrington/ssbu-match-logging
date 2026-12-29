@@ -32,6 +32,7 @@ from flask import Blueprint, jsonify, request, send_from_directory
 
 from frame_colour import FrameColours, parse_percents
 from match_card import METER_SCREENS, build_card, sight, slug
+from match_links import MatchLinks
 from match_tracker import GAMEPLAY, MatchTracker, Sighting
 from percent_timelines import PercentStore, disagreement
 from stage_matcher import Platform, StageMatcher, StageReader
@@ -389,6 +390,7 @@ def create_vision_service(
     data_manager: Any,
     data_dir: str,
     timelines: PercentStore,
+    links: MatchLinks,
     atomic_replace: Callable[[str, Callable[[str], None]], None] | None = None,
 ) -> VisionService:
     """Build the service + blueprint against the existing GameDataManager."""
@@ -629,6 +631,7 @@ def create_vision_service(
             service.queue.restore(claimed)
             return jsonify({"success": False, "message": "Failed to log game"}), 500
 
+        links.remember(match_id, claimed)
         service.store.log(
             {
                 "type": "confirm",
@@ -649,6 +652,9 @@ def create_vision_service(
                 "final": payload,
                 "frame": claimed.get("frameName"),
                 "matchId": match_id,
+                "captureSessionId": claimed.get("captureSessionId"),
+                "matchNumber": claimed.get("matchNumber"),
+                "mattSide": claimed.get("mattSide"),
             }
         )
         return jsonify({"success": True, "message": "Game logged successfully"})

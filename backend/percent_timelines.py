@@ -11,7 +11,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from flask import Blueprint, jsonify, request
@@ -32,6 +32,7 @@ FLAGS = ("joinedLate", "interrupted", "endSeen")
 SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 Replace = Callable[[str, Callable[[str], None]], None]
+FileVersion = tuple[int, int, int]
 
 
 class BadTimeline(ValueError):
@@ -139,6 +140,8 @@ class PercentStore:
         self.folder = os.path.join(data_dir, "vision", "percents")
         os.makedirs(self.folder, exist_ok=True)
         self._replace = replace
+        # Match number by file name, with the file version it was read from.
+        self._numbers: dict[str, tuple[FileVersion, int | None]] = {}
 
     def save(self, timeline: dict[str, Any]) -> str:
         """Posting the same match again replaces it, so retries are safe."""
@@ -164,6 +167,32 @@ class PercentStore:
             if timeline and timeline.get("matchNumber") == match_number:
                 return timeline
         return None
+
+    def arrived(self, sessions: Collection[str]) -> set[tuple[str, int]]:
+        """(capture session, match number) of each timeline these sessions have.
+
+        Cheap enough for every page load: the file name gives the session, and a
+        file is parsed only the first time or after it was replaced.
+        """
+        numbers: dict[str, tuple[FileVersion, int | None]] = {}
+        found: set[tuple[str, int]] = set()
+        for name in self._names():
+            session = name.partition("_")[2].removesuffix(".json")
+            if session not in sessions:
+                continue
+            try:
+                stat = os.stat(os.path.join(self.folder, name))
+            except FileNotFoundError:  # pruned since it was listed
+                continue
+            version = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+            entry = self._numbers.get(name)
+            if entry is None or entry[0] != version:
+                entry = (version, (self._load(name) or {}).get("matchNumber"))
+            numbers[name] = entry
+            if isinstance(entry[1], int):
+                found.add((session, entry[1]))
+        self._numbers = numbers
+        return found
 
     def _names(self) -> list[str]:
         return sorted(n for n in os.listdir(self.folder) if n.endswith(".json"))
