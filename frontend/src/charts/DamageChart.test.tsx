@@ -10,7 +10,7 @@ import { DamageNumbers } from './DamageNumbers';
 import { MARGIN, percentTop, plotHeight } from './damageLayout';
 import { DamagePlot } from './DamagePlot';
 import fixture from './fixtures/timelines.json';
-import { PLAYER_FILL } from './theme';
+import { INK, PLAYER_FILL } from './theme';
 
 const { finished, bothOut } = fixture as unknown as Record<'finished' | 'bothOut', LinkedPercents['timeline']>;
 const storyOf = (timeline: LinkedPercents['timeline'], mattSide: 'left' | 'right' = 'right') =>
@@ -90,6 +90,35 @@ describe('DamagePlot', () => {
   });
 });
 
+describe('DamageChart', () => {
+  it('labels both of two lines that end together at 0%', async () => {
+    const complained = vi.spyOn(console, 'error');
+    giveSize(226, 568);
+    const at = finished.startedAt;
+    const untouched = { points: [[at, 0]], knockouts: [], lastSeenAt: at + 60 } as const;
+    const { page, close } = await mount(
+      chart(storyOf({ ...finished, endedAt: at + 60, sides: [untouched, untouched] })),
+    );
+    expect(page.querySelectorAll('[data-mark="label"]')).toHaveLength(2);
+    expect(complained).not.toHaveBeenCalled();
+    await close();
+  });
+
+  it('tells labels apart even when two have to share a spot', async () => {
+    const complained = vi.spyOn(console, 'error');
+    giveSize(226, 568);
+    const at = finished.startedAt;
+    // More drops in one second than there are places to label them.
+    const drops = Array.from({ length: 15 }, () => ({ at: at + 30, percent: 0 }));
+    const side = { points: [[at, 0]], knockouts: drops, lastSeenAt: at + 60 } as const;
+    const { page, close } = await mount(chart(storyOf({ ...finished, endSeen: false, sides: [side, side] })));
+    const spots = [...page.querySelectorAll('[data-mark="label"] text')].map((t) => `${t.getAttribute('x')} ${t.getAttribute('y')}`);
+    expect(new Set(spots).size).toBeLessThan(spots.length);
+    expect(complained).not.toHaveBeenCalled();
+    await close();
+  });
+});
+
 // Worked out from the stored timeline alone, so that a line, colour or figure
 // given to the wrong player shows up.
 describe.each(['left', 'right'] as const)('whose is whose, with Matt on the %s', (mattSide) => {
@@ -133,6 +162,20 @@ describe.each(['left', 'right'] as const)('whose is whose, with Matt on the %s',
   it.each(PLAYERS)('puts %s’s dot on their own line', (player) => {
     const [dot] = marksOf(60, `[data-mark="moment"][fill="${PLAYER_FILL[player]}"]`);
     expect(Number(dot.getAttribute('cy'))).toBeCloseTo(yAt(heldAt(player, 60)), 0);
+  });
+
+  it('dots each number on the plot in its player’s colour, and keeps the number in ink', () => {
+    const labels = marksOf(null, '[data-mark="label"]').map((label) => [
+      label.querySelector('[data-mark="owner"]')?.getAttribute('fill'),
+      label.querySelector('text')?.getAttribute('fill'),
+      label.textContent,
+    ]);
+    const wanted = PLAYERS.flatMap((player) => {
+      const { points, knockouts } = sideOf(player);
+      const percents = [...knockouts.map(({ percent }) => percent), points[points.length - 1][1]];
+      return percents.map((percent) => [PLAYER_FILL[player], INK.strong, `${Math.round(percent)}%`]);
+    });
+    expect([...labels].sort()).toEqual([...wanted].sort());
   });
 
   it('keys each name with its line’s colour', () => {

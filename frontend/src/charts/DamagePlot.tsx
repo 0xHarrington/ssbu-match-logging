@@ -2,7 +2,7 @@
 import { formatClock } from '../capture/replay';
 import type { Player } from '../types';
 import { percentAt, type DamageStory } from './damage';
-import { CROSS, MARGIN, damagePlot, plotHeight } from './damageLayout';
+import { CROSS, DOT, MARGIN, damagePlot, labelParts, plotHeight, type PlacedLabel } from './damageLayout';
 import { Label, YAxis } from './frame';
 import { INK, PLAYER_FILL } from './theme';
 
@@ -21,6 +21,20 @@ function Cross({ x, y, fill }: { x: number; y: number; fill: string }) {
     <g data-mark="out" fill="none" strokeLinecap="round">
       <path d={d} stroke={INK.surface} strokeWidth={6.5} />
       <path d={d} stroke={fill} strokeWidth={2.5} />
+    </g>
+  );
+}
+
+/** A number and its player's dot, both ringed to stay clear of the lines. */
+function PlotLabel({ label }: { label: PlacedLabel }) {
+  const { dot, text } = labelParts(label);
+  return (
+    <g data-mark="label">
+      <Label tone="strong" bold x={text} y={label.cy + 4} stroke={INK.surface} strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">
+        {label.text}
+      </Label>
+      <circle cx={dot} cy={label.cy} r={DOT.radius + DOT.ring} fill={INK.surface} />
+      <circle data-mark="owner" cx={dot} cy={label.cy} r={DOT.radius} fill={PLAYER_FILL[label.player]} />
     </g>
   );
 }
@@ -50,11 +64,8 @@ export function DamagePlot({ story, order, width, at }: DamagePlotProps) {
         const { out, end } = story.lines[player];
         return out && <Cross key={player} x={x(end[0])} y={y(end[1])} fill={PLAYER_FILL[player]} />;
       })}
-      {labels.map(({ text, cx, cy }) => (
-        <Label key={`${cx} ${cy}`} tone="strong" bold x={cx} y={cy + 4} textAnchor="middle" stroke={INK.surface} strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">
-          {text}
-        </Label>
-      ))}
+      {/* Always in the same order, and two can land on the same spot. */}
+      {labels.map((label, i) => <PlotLabel key={i} label={label} />)}
       {at !== null && backToFront.map((player) => {
         const percent = percentAt(story.lines[player], at);
         return percent !== null && (

@@ -4,6 +4,7 @@ import { damageStory } from './damage';
 import {
   boxOf,
   damagePlot,
+  labelParts,
   percentTicks,
   percentTop,
   placeLabels,
@@ -19,7 +20,7 @@ const storyOf = (timeline: LinkedPercents['timeline']) =>
   damageStory({ matchId: 'm', mattSide: 'right', sidesSure: true, timeline });
 
 const AREA = { left: 40, right: 300, top: 0, bottom: 200 };
-const mark = (x: number, y: number, side: Mark['side'] = 'above', text = '100%'): Mark => ({ x, y, side, text });
+const mark = (x: number, y: number, side: Mark['side'] = 'above', text = '100%'): Mark => ({ player: 'Matt', x, y, side, text });
 
 describe('axes', () => {
   it('ends the percent axis on the next 50, and no lower than 100', () => {
@@ -57,6 +58,17 @@ describe('polyline', () => {
 });
 
 describe('placeLabels', () => {
+  it('keeps room beside the number for its player’s dot', () => {
+    const [label] = placeLabels([mark(150, 100)], [], AREA);
+    const { left, right } = boxOf(label);
+    const { dot, text } = labelParts(label);
+    expect(label.player).toBe('Matt');
+    // A 6 px dot and its ring, a gap, then four figures of 7.2 px.
+    expect(dot - 3).toBeGreaterThan(left);
+    expect(text).toBeGreaterThan(dot + 3);
+    expect(text + 4 * 7.2).toBeCloseTo(right, 5);
+  });
+
   it('puts a lone label above its knockout, or right of a line end', () => {
     const [above, right] = placeLabels([mark(150, 100), mark(250, 150, 'right')], [], AREA);
     expect(above.cx).toBe(150);
@@ -82,6 +94,11 @@ describe('placeLabels', () => {
     expect(touches(boxOf(first), boxOf(second)) || touches(boxOf(a), boxOf(b))).toBe(false);
   });
 
+  it('keeps the labels of two lines that end together on the axis apart', () => {
+    const [a, b] = placeLabels([mark(200, 200, 'right', '0%'), mark(200, 200, 'right', '0%')], [], AREA);
+    expect(touches(boxOf(a), boxOf(b))).toBe(false);
+  });
+
   it('stays inside the picture', () => {
     for (const m of [mark(40, 0), mark(299, 5), mark(299, 199, 'right')]) {
       const box = boxOf(placeLabels([m], [], AREA)[0]);
@@ -103,7 +120,7 @@ describe('placeLabels', () => {
 });
 
 describe('damagePlot', () => {
-  it.each([240, 310, 640, 780])('keeps every label of real matches apart at %d px', (width) => {
+  it.each([226, 296, 476, 640, 776])('keeps every label of real matches apart at %d px', (width) => {
     for (const timeline of [finished, bothOut]) {
       const { labels } = damagePlot(storyOf(timeline), width);
       const boxes = labels.map(boxOf);
@@ -117,5 +134,21 @@ describe('damagePlot', () => {
   it('labels every lost stock and the last percent of a player still in', () => {
     const { labels } = damagePlot(storyOf(finished), 640);
     expect(labels.map((l) => l.text).sort()).toEqual(['102%', '146%', '178%', '73%', '77%', '99%']);
+  });
+
+  it('says whose each label is', () => {
+    const { labels } = damagePlot(storyOf(finished), 640);
+    const of = (player: string) => labels.filter((l) => l.player === player).map((l) => l.text).sort();
+    expect(of('Matt')).toEqual(['146%', '73%', '99%']);
+    expect(of('Shayne')).toEqual(['102%', '178%', '77%']);
+  });
+
+  it('leaves a last percent its place right of the line', () => {
+    const story = storyOf({ ...finished, endSeen: false });
+    const { labels, paths } = damagePlot(story, 226);
+    const [endX, endY] = paths.Shayne[paths.Shayne.length - 1];
+    const label = labels.find((l) => l.text === '77%');
+    expect(label?.cy).toBe(endY);
+    expect(label && boxOf(label).left).toBeGreaterThanOrEqual(endX + 5);
   });
 });

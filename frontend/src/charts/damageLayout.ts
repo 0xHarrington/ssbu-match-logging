@@ -16,6 +16,7 @@ export interface Box {
 
 /** Something to label: a knockout, from above, or a line's end, from the right. */
 export interface Mark {
+  readonly player: Player;
   readonly x: number;
   readonly y: number;
   readonly text: string;
@@ -23,8 +24,10 @@ export interface Mark {
 }
 
 export interface PlacedLabel {
+  /** Whose number it is, shown by a dot to its left. */
+  readonly player: Player;
   readonly text: string;
-  /** The middle of the text. */
+  /** The middle of the dot and text together. */
   readonly cx: number;
   readonly cy: number;
 }
@@ -39,14 +42,19 @@ export interface DamagePlot {
 }
 
 /** Room around the plot: axis labels, a last percent, a label on the top line. */
-export const MARGIN = { left: 42, right: 42, top: 22, bottom: 24 } as const;
+export const MARGIN = { left: 42, right: 48, top: 22, bottom: 24 } as const;
 /** Half the width of the cross on a last knockout. */
 export const CROSS = 5;
+
+/** The dot beside a label, and the ring that keeps it clear of a line. */
+export const DOT = { radius: 3, ring: 1.5 } as const;
 
 export const plotHeight = (width: number): number => (width < 480 ? 240 : 330);
 
 /** IBM Plex Mono at 12 px. */
 const CHAR_WIDTH = 7.2;
+/** The dot with its ring, and a gap before the text. */
+const DOT_ROOM = 2 * (DOT.radius + DOT.ring) + 2;
 const LABEL_HEIGHT = 13;
 const GAP = 8;
 const TIME_LABEL_GAP = 44;
@@ -79,8 +87,16 @@ export function polyline(
   return [...corners, [x(until), y(steps[steps.length - 1][1])]];
 }
 
+const widthOf = (text: string): number => DOT_ROOM + text.length * CHAR_WIDTH;
+
+/** Where the dot's middle and the text's left edge go. */
+export const labelParts = ({ text, cx }: PlacedLabel): { dot: number; text: number } => {
+  const left = cx - widthOf(text) / 2;
+  return { dot: left + DOT.ring + DOT.radius, text: left + DOT_ROOM };
+};
+
 export const boxOf = ({ text, cx, cy }: PlacedLabel): Box => {
-  const half = (text.length * CHAR_WIDTH) / 2;
+  const half = widthOf(text) / 2;
   return { left: cx - half, right: cx + half, top: cy - LABEL_HEIGHT / 2, bottom: cy + LABEL_HEIGHT / 2 };
 };
 
@@ -96,12 +112,19 @@ const boxAround = ([x0, y0]: Pixel, [x1, y1]: Pixel): Box => ({
 
 /** Places to try, best first, as steps from the mark to the label's middle. */
 function places({ side, text }: Mark): Pixel[] {
-  const beside = (text.length * CHAR_WIDTH) / 2 + GAP;
+  const beside = widthOf(text) / 2 + GAP;
   const above = -(LABEL_HEIGHT / 2 + GAP);
   const nudge = beside - GAP;
   return side === 'right'
     ? [[beside, 0], [beside, -9], [beside, 9], [beside, -LABEL_HEIGHT - 2], [beside, LABEL_HEIGHT + 2], [0, above], [0, -above]]
     : [[0, above], [nudge, above], [-nudge, above], [beside, 0], [0, above - 8], [nudge, above - 8], [-nudge, above - 8], [beside, LABEL_HEIGHT], [0, above - LABEL_HEIGHT - 1], [-beside, above]];
+}
+
+/** Further off: only for a label with no other place clear of the rest. */
+function farPlaces({ text }: Mark): Pixel[] {
+  const beside = widthOf(text) / 2 + GAP;
+  const row = LABEL_HEIGHT + 1;
+  return [[beside, -1.5 * row], [-beside, -1.5 * row], [-beside, 0], [0, -2.5 * row], [beside, 1.5 * row], [-beside, 1.5 * row], [beside, -2.5 * row], [-beside, -2.5 * row], [0, -3.5 * row]];
 }
 
 /** Drops closer than this can be taken for each other. */
@@ -117,13 +140,16 @@ const strays = (cx: number, mark: Mark, marks: readonly Mark[]): boolean =>
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
 /** Puts each label by its mark and clear of the labels before it. Next in weight
- *  comes not reading as another drop's label, then staying off the lines. */
+ *  comes staying close, then not reading as another drop's label, then staying
+ *  off the lines. */
 export function placeLabels(marks: readonly Mark[], paths: readonly Path[], area: Box): PlacedLabel[] {
   const lines = paths.flatMap((path) => path.slice(1).map((corner, i) => boxAround(path[i], corner)));
   return marks.reduce<PlacedLabel[]>((placed, mark) => {
-    const half = (mark.text.length * CHAR_WIDTH) / 2;
-    const options = places(mark).map(([dx, dy], rank) => {
+    const half = widthOf(mark.text) / 2;
+    const near = places(mark);
+    const options = [...near, ...farPlaces(mark)].map(([dx, dy], rank) => {
       const label: PlacedLabel = {
+        player: mark.player,
         text: mark.text,
         cx: clamp(mark.x + dx, area.left + half, area.right - half),
         cy: clamp(mark.y + dy, area.top + LABEL_HEIGHT / 2, area.bottom - LABEL_HEIGHT / 2),
@@ -131,7 +157,7 @@ export function placeLabels(marks: readonly Mark[], paths: readonly Path[], area
       const box = boxOf(label);
       const hitLabels = placed.filter((other) => touches(box, boxOf(other))).length;
       const hitsLine = lines.some((line) => touches(box, line));
-      const cost = hitLabels * 1000 + (strays(label.cx, mark, marks) ? 300 : 0) + (hitsLine ? 100 : 0) + rank;
+      const cost = hitLabels * 1000 + (strays(label.cx, mark, marks) ? 300 : 0) + (rank < near.length ? 0 : 500) + (hitsLine ? 100 : 0) + rank;
       return { label, cost };
     });
     const best = options.reduce((a, b) => (b.cost < a.cost ? b : a));
@@ -150,8 +176,8 @@ export function damagePlot(story: DamageStory, width: number): DamagePlot {
   const y = linear([0, top], [height - MARGIN.bottom, MARGIN.top]);
 
   const [matt, shayne] = lines.map(({ steps, end }) => polyline(steps, end[0], x, y));
-  const markAt = ([sec, percent]: DamagePoint, side: Mark['side']): Mark => ({
-    x: x(sec), y: y(percent), text: pct(percent), side,
+  const markAt = (player: Player, [sec, percent]: DamagePoint, side: Mark['side']): Mark => ({
+    player, x: x(sec), y: y(percent), text: pct(percent), side,
   });
   const crosses = lines
     .filter(({ out }) => out)
@@ -161,8 +187,8 @@ export function damagePlot(story: DamageStory, width: number): DamagePlot {
     ]);
   // Line ends first, as the right edge leaves them the fewest places.
   const marks = [
-    ...lines.filter(({ out }) => !out).map(({ end }) => markAt(end, 'right')),
-    ...lines.flatMap(({ lost }) => lost.map((point) => markAt(point, 'above'))),
+    ...PLAYERS.filter((player) => !story.lines[player].out).map((player) => markAt(player, story.lines[player].end, 'right')),
+    ...PLAYERS.flatMap((player) => story.lines[player].lost.map((point) => markAt(player, point, 'above'))),
   ];
   const area = { left: x0, right: width, top: 0, bottom: height - MARGIN.bottom };
   return {
