@@ -1,8 +1,9 @@
 """Which percent timeline belongs to which logged match.
 
-A confirm card knows its capture session, its match number and Matt's side, but
-the match log does not, and its columns do not change (plans/011). So confirming
-a card notes them here under the new match_id, in DATA_DIR/vision/match_links.json.
+A confirm card knows its capture session, its match number, its time and Matt's
+side, but the match log does not, and its columns do not change (plans/011). So
+confirming a card notes them here under the new match_id, in
+DATA_DIR/vision/match_links.json.
 The timeline is looked up on every read, as it can arrive after the confirm.
 """
 
@@ -18,7 +19,7 @@ from typing import Any
 
 from flask import Blueprint, jsonify
 
-from percent_timelines import PercentStore, Replace
+from percent_timelines import CardKey, PercentStore, Replace
 from stock_reader import SIDES
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,21 @@ def _link_facts(raw: Any) -> Link | None:
         return None
     if not isinstance(number, int) or isinstance(number, bool):
         return None
-    return {"captureSessionId": session, "matchNumber": number, "mattSide": side}
+    # No link was ever stored without the time of its card, so there is nothing to
+    # fall back to: without it, it could lead to another match's timeline.
+    queued_at = raw.get("cardCreatedAt")
+    if not isinstance(queued_at, (int, float)) or isinstance(queued_at, bool):
+        return None
+    return {
+        "captureSessionId": session,
+        "matchNumber": number,
+        "cardCreatedAt": queued_at,
+        "mattSide": side,
+    }
+
+
+def _card_key(link: Link) -> CardKey:
+    return link["captureSessionId"], link["matchNumber"], link["cardCreatedAt"]
 
 
 class MatchLinks:
@@ -53,7 +68,7 @@ class MatchLinks:
 
     def remember(self, match_id: str, card: Mapping[str, Any]) -> None:
         """Link a match to its card's timeline. A failure is only logged."""
-        facts = _link_facts(card)
+        facts = _link_facts({**card, "cardCreatedAt": card.get("createdAt")})
         if facts is None:
             return
         link = {**facts, "linkedAt": datetime.now(UTC).isoformat()}
@@ -104,9 +119,7 @@ def create_link_blueprint(links: MatchLinks, timelines: PercentStore) -> Bluepri
     @bp.route("/api/matches/<match_id>/percents", methods=["GET"])
     def match_percents(match_id: str) -> Any:
         link = links.all().get(match_id)
-        timeline = link and timelines.for_match(
-            link["captureSessionId"], link["matchNumber"]
-        )
+        timeline = link and timelines.for_card(_card_key(link))
         if not link or not timeline:
             return jsonify({"success": False, "message": "No timeline"}), 404
         percents = {
@@ -119,12 +132,8 @@ def create_link_blueprint(links: MatchLinks, timelines: PercentStore) -> Bluepri
     @bp.route("/api/percents/linked", methods=["GET"])
     def linked_matches() -> Any:
         known = links.all()
-        arrived = timelines.arrived({v["captureSessionId"] for v in known.values()})
-        ids = [
-            match_id
-            for match_id, link in known.items()
-            if (link["captureSessionId"], link["matchNumber"]) in arrived
-        ]
+        names = timelines.names_for([_card_key(link) for link in known.values()])
+        ids = [match_id for match_id, name in zip(known, names, strict=True) if name]
         return jsonify({"success": True, "matchIds": ids})
 
     return bp

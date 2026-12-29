@@ -49,6 +49,8 @@ TIMELINE: dict[str, Any] = {
     "stocksLeft": 2,
     "sides": [SIDE, SIDE],
 }
+# TIMELINE ends at 60; a card is queued 10 to 20 s after play stops.
+QUEUED_AT = 75.0
 NO_TIMELINE = {"success": False, "message": "No timeline"}
 
 
@@ -60,8 +62,16 @@ class Phone:
         self.client = client
         self.csv = data_dir / "game_results.csv"
         self.links_file = data_dir / "vision" / "match_links.json"
+        self.clock = QUEUED_AT
+        self.service.queue = PendingQueue(now=lambda: self.clock)
 
-    def confirm(self, edits: dict[str, Any] | None = None, **card: Any) -> Any:
+    def confirm(
+        self,
+        edits: dict[str, Any] | None = None,
+        queued_at: float = QUEUED_AT,
+        **card: Any,
+    ) -> Any:
+        self.clock = queued_at
         item = self.service.queue.add({**CARD, **card}, None)
         final = {**{k: item[k] for k in LOGGED_FIELDS}, **(edits or {})}
         return self.client.post(f"/api/vision/pending/{item['id']}/confirm", json=final)
@@ -142,6 +152,7 @@ def test_the_id_is_right_when_loading_the_log_drops_the_new_row(phone: Phone) ->
 def test_confirm_links_the_match_to_its_timeline(phone: Phone) -> None:
     match_id = phone.confirm_id()
     link = phone.links()[match_id]
+    assert link.pop("cardCreatedAt") == QUEUED_AT
     linked_at = datetime.fromisoformat(link.pop("linkedAt"))
     assert linked_at.utcoffset() == timedelta(0)
     assert abs(datetime.now(UTC) - linked_at) < timedelta(minutes=1)
@@ -168,8 +179,9 @@ def test_two_confirms_in_a_row_keep_both_links(phone: Phone) -> None:
 
 def test_links_written_at_the_same_time_are_all_kept(tmp_path: Path) -> None:
     links = MatchLinks(str(tmp_path), _atomic_replace)
+    card = {**CARD, "createdAt": QUEUED_AT}
     writers = [
-        threading.Thread(target=links.remember, args=(f"match{i}", CARD))
+        threading.Thread(target=links.remember, args=(f"match{i}", card))
         for i in range(8)
     ]
     for writer in writers:
@@ -235,7 +247,7 @@ def test_a_timeline_that_arrives_after_the_confirm_is_served(phone: Phone) -> No
 
 def test_matts_side_is_kept_per_match(phone: Phone) -> None:
     left = phone.confirm_id(matchNumber=4, mattSide="left")
-    right = phone.confirm_id(matchNumber=5, mattSide="right")
+    right = phone.confirm_id(matchNumber=5, mattSide="right", queued_at=145.0)
     phone.send_timeline(matchNumber=4)
     phone.send_timeline(matchNumber=5, startedAt=70.0, endedAt=130.0)
     assert phone.read(left)[1]["percents"]["mattSide"] == "left"
@@ -310,6 +322,91 @@ def test_the_reads_need_the_same_login_as_their_neighbours(
         assert phone.client.get(url).status_code == 401
     ok = phone.client.get("/api/percents/linked", auth=("matt", "secret"))
     assert ok.status_code == 200
+
+
+# --- match numbers that start again after a server restart ------------------
+
+
+@pytest.mark.parametrize("arrival", [(100.0, 900.0), (900.0, 100.0)])
+def test_a_reused_match_number_leads_to_the_match_of_that_time(
+    phone: Phone, arrival: tuple[float, float]
+) -> None:
+    first = phone.confirm_id(matchNumber=1, queued_at=175.0)
+    phone.send_timeline(matchNumber=1, startedAt=arrival[0], endedAt=arrival[0] + 60)
+    second = phone.confirm_id(matchNumber=1, queued_at=975.0)
+    phone.send_timeline(matchNumber=1, startedAt=arrival[1], endedAt=arrival[1] + 60)
+
+    started = {
+        match_id: phone.read(match_id)[1]["percents"]["timeline"]["startedAt"]
+        for match_id in (first, second)
+    }
+    assert started == {first: 100.0, second: 900.0}
+    assert phone.linked() == [first, second]
+
+
+@pytest.mark.parametrize("arrived", [100.0, 900.0])
+def test_the_other_match_with_that_number_is_never_shown_instead(
+    phone: Phone, arrived: float
+) -> None:
+    first = phone.confirm_id(matchNumber=1, queued_at=175.0)
+    second = phone.confirm_id(matchNumber=1, queued_at=975.0)
+    phone.send_timeline(matchNumber=1, startedAt=arrived, endedAt=arrived + 60)
+    here, missing = (first, second) if arrived == 100.0 else (second, first)
+    assert phone.linked() == [here]
+    assert phone.read(here)[0] == 200
+    assert phone.read(missing) == (404, NO_TIMELINE)
+
+
+@pytest.mark.parametrize(
+    ("ended_after_card", "found"),
+    [(-46, False), (-45, True), (-20, True), (-10, True), (5, True), (6, False)],
+)
+def test_a_timeline_must_end_shortly_before_its_card(
+    phone: Phone, ended_after_card: float, found: bool
+) -> None:
+    match_id = phone.confirm_id(queued_at=1000.0)
+    phone.send_timeline(startedAt=900.0, endedAt=1000.0 + ended_after_card)
+    assert phone.read(match_id)[0] == (200 if found else 404)
+    assert phone.linked() == ([match_id] if found else [])
+
+
+def test_the_nearest_of_two_close_timelines_wins(phone: Phone) -> None:
+    match_id = phone.confirm_id(queued_at=1000.0)
+    phone.send_timeline(startedAt=900.0, endedAt=985.0)
+    phone.send_timeline(startedAt=950.0, endedAt=960.0)
+    timeline = phone.read(match_id)[1]["percents"]["timeline"]
+    assert timeline["startedAt"] == 900.0
+
+
+def test_a_link_without_the_time_of_its_card_leads_nowhere(phone: Phone) -> None:
+    match_id = phone.confirm_id()
+    phone.send_timeline()
+    links = phone.links()
+    del links[match_id]["cardCreatedAt"]
+    phone.links_file.write_text(json.dumps(links))
+    assert phone.linked() == []
+    assert phone.read(match_id) == (404, NO_TIMELINE)
+
+
+def test_reading_one_match_does_not_make_the_list_parse_again(
+    phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = [phone.confirm_id(), phone.confirm_id(captureSessionId="another-session")]
+    phone.send_timeline()
+    phone.send_timeline(captureSessionId="another-session")
+    assert phone.linked() == ids
+    parsed: list[str] = []
+    real_load = PercentStore._load
+
+    def counting_load(store: PercentStore, name: str) -> dict[str, Any] | None:
+        parsed.append(name)
+        return real_load(store, name)
+
+    monkeypatch.setattr(PercentStore, "_load", counting_load)
+    assert phone.read(ids[0])[0] == 200
+    assert parsed == [f"000000000010_{SESSION}.json"], "only the one it serves"
+    assert phone.linked() == ids
+    assert len(parsed) == 1
 
 
 # --- a bad links file ------------------------------------------------------
