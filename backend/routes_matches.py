@@ -10,7 +10,7 @@ import pandas as pd
 from flask import Blueprint, jsonify, request
 
 from game_data import EASTERN
-from runtime import DATA_DIR, data_manager
+from runtime import DATA_DIR, data_manager, match_links
 
 logger = logging.getLogger("app")
 
@@ -298,7 +298,9 @@ def undo_last_game() -> Any:
         if removed is None:
             return jsonify({"success": False, "message": "No matches to undo"}), 404
         logger.info(f"Undid last game: {removed}")
-        _append_edit_log("undo", str(removed.get("match_id") or ""), removed, None)
+        match_id = str(removed.get("match_id") or "")
+        _append_edit_log("undo", match_id, removed, None)
+        match_links.forget(match_id)
         return jsonify({"success": True, "removed": removed})
     except Exception as e:
         logger.error(f"Error in undo_last_game endpoint: {str(e)}")
@@ -484,6 +486,7 @@ def api_delete_match(match_id: str) -> Any:
         if removed is None:
             return jsonify({"success": False, "message": "Match not found"}), 404
         _append_edit_log("delete", match_id, removed, None)
+        match_links.forget(match_id)
         return jsonify({"success": True, "removed": removed})
     except Exception as e:
         logger.error(f"Error deleting match {match_id}: {str(e)}")

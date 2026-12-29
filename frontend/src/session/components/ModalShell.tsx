@@ -64,6 +64,7 @@ export default function ModalShell({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: 12,
             padding: '20px 22px',
             borderBottom: '1px solid var(--line-2)',
             flex: '0 0 auto',

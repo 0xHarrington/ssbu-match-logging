@@ -20,7 +20,7 @@ import {
   quadWidthPx,
   type Quad,
 } from './capture/homography';
-import { recordMatch, type SeenMatch } from './capture/matchHistory';
+import { numberInPlay, recordMatch, type SeenMatch } from './capture/matchHistory';
 import { Rectifier } from './capture/rectifier';
 import { formatClock, replayTimes, seekTo } from './capture/replay';
 import { usePercentMonitor } from './capture/usePercentMonitor';
@@ -112,7 +112,7 @@ export default function CapturePage() {
     quad,
     live,
     sessionId: () => sessionIdRef.current,
-    matchNumber: matches[matches.length - 1]?.number ?? null,
+    matchNumber: numberInPlay(matches),
   });
   const { sampleAt: samplePercents, reset: resetPercents, percentsNow } = percents;
 

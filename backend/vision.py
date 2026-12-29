@@ -32,6 +32,7 @@ from flask import Blueprint, jsonify, request, send_from_directory
 
 from frame_colour import FrameColours, parse_percents
 from match_card import METER_SCREENS, build_card, sight, slug
+from match_links import MatchLinks, confirmed_sides
 from match_tracker import GAMEPLAY, MatchTracker, Sighting
 from percent_timelines import PercentStore, disagreement
 from stage_matcher import Platform, StageMatcher, StageReader
@@ -389,6 +390,7 @@ def create_vision_service(
     data_manager: Any,
     data_dir: str,
     timelines: PercentStore,
+    links: MatchLinks,
     atomic_replace: Callable[[str, Callable[[str], None]], None] | None = None,
 ) -> VisionService:
     """Build the service + blueprint against the existing GameDataManager."""
@@ -573,7 +575,8 @@ def create_vision_service(
         session, number = item.get("captureSessionId"), item.get("matchNumber")
         if not item.get("reading") or session is None or number is None:
             return None
-        return disagreement(item, timelines.for_match(session, number))
+        card = (session, number, item["createdAt"])
+        return disagreement(item, timelines.for_card(card))
 
     @bp.route("/pending", methods=["GET"])
     def vision_pending() -> Any:
@@ -621,21 +624,16 @@ def create_vision_service(
         if claimed is None:
             return jsonify({"success": False, "message": "Already confirmed"}), 409
         try:
-            logged = data_manager.add_game(payload)
+            match_id = data_manager.add_game_with_id(payload)
         except Exception:
             service.queue.restore(claimed)
             raise
-        if not logged:
+        if match_id is None:
             service.queue.restore(claimed)
             return jsonify({"success": False, "message": "Failed to log game"}), 500
 
-        match_id: str | None = None
-        try:
-            df = data_manager._load_data()
-            if len(df):
-                match_id = str(df.iloc[-1]["match_id"])
-        except Exception:  # linkage is best-effort provenance, not correctness
-            logger.warning("vision: could not resolve match_id", exc_info=True)
+        sides = confirmed_sides(claimed, payload)
+        links.remember(match_id, {**claimed, **sides})
         service.store.log(
             {
                 "type": "confirm",
@@ -656,6 +654,9 @@ def create_vision_service(
                 "final": payload,
                 "frame": claimed.get("frameName"),
                 "matchId": match_id,
+                "captureSessionId": claimed.get("captureSessionId"),
+                "matchNumber": claimed.get("matchNumber"),
+                **sides,
             }
         )
         return jsonify({"success": True, "message": "Game logged successfully"})

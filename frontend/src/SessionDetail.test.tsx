@@ -1,0 +1,54 @@
+// @vitest-environment happy-dom
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import SessionDetail from './SessionDetail';
+import { mount } from './testing/mount';
+
+const match = (match_id: string, stage: string) => ({
+  match_id,
+  datetime: '2026-12-23 21:53:10',
+  shayne_character: 'Snake',
+  matt_character: 'Captain Falcon',
+  winner: 'Shayne',
+  stage,
+  stocks_remaining: 1,
+});
+const ANSWERS: Record<string, unknown> = {
+  '/api/matches': { success: true, total: 2, matches: [match('with', 'Smashville'), match('without', 'Kalos Pokemon League')] },
+  '/api/stats': { success: true, stats: { matt_win_rate: 50, shayne_win_rate: 50 } },
+  '/api/percents/linked': { success: true, matchIds: ['with'] },
+  '/api/sessions/s1': {
+    success: true, session_id: 's1', start_time: '2026-12-23 21:00:00', end_time: '2026-12-23 22:00:00',
+    total_games: 2, shayne_wins: 2, matt_wins: 0,
+    shayne_characters: { Snake: 2 }, matt_characters: { 'Captain Falcon': 2 }, stage_stats: [], matchup_stats: [],
+  },
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('SessionDetail', () => {
+  it('offers the damage chart only on the matches that have one', async () => {
+    const complained = vi.spyOn(console, 'error');
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const answer = ANSWERS[url.split('?')[0]];
+      if (!answer) throw new Error(`No answer for ${url}`);
+      return Response.json(answer);
+    }));
+    const { page, close } = await mount(
+      <MemoryRouter initialEntries={['/sessions/s1']}>
+        <Routes>
+          <Route path="/sessions/:session_id" element={<SessionDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await vi.waitFor(() => expect(page.querySelector('[aria-label="Damage chart"]')).not.toBeNull());
+    expect(page.querySelectorAll('[aria-label="Edit match"]')).toHaveLength(2);
+    const buttons = [...page.querySelectorAll('[aria-label="Damage chart"]')];
+    expect(buttons.map((button) => button.parentElement?.textContent)).toEqual([expect.stringContaining('Smashville')]);
+    expect(complained).not.toHaveBeenCalled();
+    await close();
+  });
+});

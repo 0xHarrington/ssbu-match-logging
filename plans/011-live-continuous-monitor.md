@@ -79,8 +79,13 @@ log are expected.
    Compare the vision model with local digit matching on the same recording.
    *Gate:* agreement with a hand-read sample of frames; target set once the
    first recording shows what is legible.
+   Linked to the logged match and drawn as a damage chart on 2026-12-29
+   (`plans/012`, "Link and chart").
 4. **Stats** from the timeline: kill percents, damage per stock, damage
    strings, first hit, lead changes, comebacks.
+   Not before the reader catches the hit that takes a stock: on the first
+   recording the last percent read before a knockout was low in one of three
+   (`plans/012`, "Replayed through the live path").
 
 ## First recording: 2026-12-23, 21:48:30 to 23:50:01 ET
 
@@ -190,4 +195,7 @@ so.
 
 ## Still open
 
-Live use on a real iPhone and a second night of footage.
+Live use on a real iPhone and a second night of footage. The first live session
+also settles two things the link depends on: how long after play a card is
+queued (a timeline counts as a card's only if it ended from 45 s before the
+card to 5 s after), and how far the phone's clock is from the server's.

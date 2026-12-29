@@ -1,6 +1,7 @@
 // MomentumHero — the narrow-window session panel: win split + run pips, the
 // session-lead sparkline, and the recent match feed.
 import { SessionLead } from '../../charts/Leads';
+import type { MatchCharts } from '../components/ChartButton';
 import MatchRow from '../components/MatchRow';
 import { RunPips, SplitBar } from '../components/bars';
 import { sessionLead } from '../palette';
@@ -12,9 +13,10 @@ interface MomentumHeroProps {
   live: LiveSession;
   onSeeAll: () => void;
   onEditMatch: (m: Match) => void;
+  charts: MatchCharts;
 }
 
-export default function MomentumHero({ live, onSeeAll, onEditMatch }: MomentumHeroProps) {
+export default function MomentumHero({ live, onSeeAll, onEditMatch, charts }: MomentumHeroProps) {
   const { home } = useViewer();
   const { label: leadLabel, color: leadColor } = sessionLead(live.shayneWins, live.mattWins, home);
 
@@ -44,7 +46,7 @@ export default function MomentumHero({ live, onSeeAll, onEditMatch }: MomentumHe
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {live.matches.slice(0, 6).map((m) => (
-          <MatchRow key={m.match_id} match={m} onEdit={onEditMatch} compact />
+          <MatchRow key={m.match_id} match={m} onEdit={onEditMatch} charts={charts} compact />
         ))}
       </div>
       <style>{`@keyframes popIn { from { opacity:0; transform:translateY(10px) scale(.97);} to {opacity:1; transform:none;} }`}</style>

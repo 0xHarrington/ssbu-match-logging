@@ -11,7 +11,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from flask import Blueprint, jsonify, request
@@ -32,6 +32,25 @@ FLAGS = ("joinedLate", "interrupted", "endSeen")
 SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 Replace = Callable[[str, Callable[[str], None]], None]
+FileVersion = tuple[int, int, int]
+# Capture session, match number, and when the server queued the card.
+CardKey = tuple[str, int, float]
+# Match number and when the match ended.
+Label = tuple[int, float]
+
+# A match number is not enough to find a timeline: numbers start at 1 again when
+# the server restarts. So the timeline must also end when its card says play did.
+# A card is queued 10 to 20 s after play stops (plans/011), about 25 s with a slow
+# read. Matches are 30 s apart and last 30 s, so the match before ended at least
+# 70 s before the card and the match after ends at least 40 s after it. 45 s lies
+# halfway between 20 and 70, which allows a clock about 20 s slow. A timeline cannot
+# end after its card, so the 5 s are only for a fast phone clock.
+# How fast is not measured. A sure winner closes the card at the second miss, 5 to
+# 10 s after the last knockout (match_tracker.py), and the winner's meter can hold
+# endedAt up about 4 s. So the smallest real gap is probably about 3 s, and the
+# clock may be about 8 s fast. The first live session will settle it.
+ENDS_BEFORE_CARD_SEC = 45
+ENDS_AFTER_CARD_SEC = 5
 
 
 class BadTimeline(ValueError):
@@ -134,11 +153,37 @@ def parse_timeline(raw: Any) -> dict[str, Any]:
     }
 
 
+def _label(timeline: Mapping[str, Any] | None) -> Label | None:
+    if timeline is None:
+        return None
+    number, ended = timeline.get("matchNumber"), timeline.get("endedAt")
+    if not isinstance(number, int) or not isinstance(ended, (int, float)):
+        return None
+    return number, ended
+
+
+def _nearest(ends: Mapping[str, float], queued_at: float) -> str | None:
+    """The file whose match ended nearest to its card, if near enough.
+
+    One that ended after the card counts only if none ended before it.
+    """
+    after = {name: ended - queued_at for name, ended in ends.items()}
+    near = {
+        name: sec
+        for name, sec in after.items()
+        if -ENDS_BEFORE_CARD_SEC <= sec <= ENDS_AFTER_CARD_SEC
+    }
+    before = [name for name, sec in near.items() if sec <= 0]
+    return min(before or near, key=lambda name: abs(near[name]), default=None)
+
+
 class PercentStore:
     def __init__(self, data_dir: str, replace: Replace) -> None:
         self.folder = os.path.join(data_dir, "vision", "percents")
         os.makedirs(self.folder, exist_ok=True)
         self._replace = replace
+        # By file name, with the file version each label was read from.
+        self._labels: dict[str, tuple[FileVersion, Label | None]] = {}
 
     def save(self, timeline: dict[str, Any]) -> str:
         """Posting the same match again replaces it, so retries are safe."""
@@ -164,6 +209,51 @@ class PercentStore:
             if timeline and timeline.get("matchNumber") == match_number:
                 return timeline
         return None
+
+    def for_card(self, card: CardKey) -> dict[str, Any] | None:
+        """The timeline of the match this card was made for, if it arrived."""
+        name = self.names_for([card])[0]
+        return self._load(name) if name else None
+
+    def names_for(self, cards: Sequence[CardKey]) -> list[str | None]:
+        """For each card the file with its match's timeline, or None.
+
+        Cheap enough for every page load: the file name gives the session, and a
+        file is parsed only the first time or after it was replaced.
+        """
+        ends = self._ends({session for session, _, _ in cards})
+        return [
+            _nearest(ends.get((session, number), {}), queued_at)
+            for session, number, queued_at in cards
+        ]
+
+    def _ends(
+        self, sessions: Collection[str]
+    ) -> dict[tuple[str, int], dict[str, float]]:
+        """When each stored timeline ended, by session and number, then by file."""
+        names = self._names()
+        fresh: dict[str, tuple[FileVersion, Label | None]] = {}
+        ends: dict[tuple[str, int], dict[str, float]] = {}
+        for name in names:
+            session = name.partition("_")[2].removesuffix(".json")
+            if session not in sessions:
+                continue
+            try:
+                stat = os.stat(os.path.join(self.folder, name))
+            except FileNotFoundError:  # pruned since it was listed
+                continue
+            version = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+            entry = self._labels.get(name)
+            if entry is None or entry[0] != version:
+                entry = (version, _label(self._load(name)))
+            fresh[name] = entry
+            if entry[1]:
+                number, ended = entry[1]
+                ends.setdefault((session, number), {})[name] = ended
+        stored = set(names)
+        kept = {name: v for name, v in self._labels.items() if name in stored}
+        self._labels = {**kept, **fresh}
+        return ends
 
     def _names(self) -> list[str]:
         return sorted(n for n in os.listdir(self.folder) if n.endswith(".json"))

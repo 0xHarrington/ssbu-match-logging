@@ -635,6 +635,10 @@ class GameDataManager:
             return {"success": False, "message": str(e), "data": []}
 
     def add_game(self, game_data: dict[str, Any]) -> bool:
+        """Add a new game record to the CSV file. False if that failed."""
+        return self.add_game_with_id(game_data) is not None
+
+    def add_game_with_id(self, game_data: dict[str, Any]) -> str | None:
         """
         Add a new game record to the CSV file.
 
@@ -642,7 +646,8 @@ class GameDataManager:
             game_data: Dictionary containing game information
 
         Returns:
-            bool: True if successful, False otherwise
+            The match_id of the row just written, or None if it was not logged.
+            Looking it up afterwards can find another match instead.
         """
         try:
             # Log the incoming game data
@@ -653,16 +658,16 @@ class GameDataManager:
             for field in required_fields:
                 if field not in game_data:
                     logger.error(f"Missing required field: {field}")
-                    return False
+                    return None
                 if not game_data[field]:
                     logger.error(f"Empty value for required field: {field}")
-                    return False
+                    return None
 
             # Additional validation for stage
             stage_value = str(game_data["stage"]).strip()
             if not stage_value:
                 logger.error("Stage value is empty after stripping")
-                return False
+                return None
 
             # Create a new entry with Eastern time
             eastern = EASTERN
@@ -672,6 +677,7 @@ class GameDataManager:
             # Determine session ID
             session_id = self._get_or_create_session_id(timestamp)
 
+            match_id = uuid.uuid4().hex[:12]
             new_game = {
                 "datetime": now.strftime("%Y-%m-%d %H:%M:%S"),
                 "shayne_character": game_data["shayneCharacter"],
@@ -681,7 +687,7 @@ class GameDataManager:
                 "stage": stage_value,
                 "timestamp": timestamp,
                 "session_id": session_id,
-                "match_id": uuid.uuid4().hex[:12],
+                "match_id": match_id,
             }
 
             # Log the processed game data
@@ -700,12 +706,12 @@ class GameDataManager:
                 _atomic_write_csv(df[columns_to_save], self.csv_path)
 
             logger.info(f"Successfully logged game: {new_game}")
-            return True
+            return match_id
 
         except Exception as e:
             logger.error(f"Error adding game: {str(e)}")
             logger.error(f"Game data that caused error: {game_data}")
-            return False
+            return None
 
     def undo_last_game(self) -> dict[str, Any] | None:
         """

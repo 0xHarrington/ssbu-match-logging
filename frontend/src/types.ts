@@ -4,6 +4,8 @@
 // consume. Older pages keep their locally-declared interfaces; this is not a
 // full type-consolidation sweep.
 
+import type { MatchPercents } from './capture/percentTimeline';
+
 /** The two fixed players. Their string form matches the CSV `winner` column. */
 export type Player = 'Shayne' | 'Matt';
 
@@ -170,4 +172,14 @@ export interface VisionKeyframeResult {
   card: VisionCard | null;
   pendingCount: number;
   callsToday: number;
+}
+
+/** GET /api/matches/<id>/percents: a logged match's percent timeline. */
+export interface LinkedPercents {
+  matchId: string;
+  /** Side 0 of the timeline is the left of the screen. */
+  mattSide: 'left' | 'right';
+  /** False when the name tags weren't read and Matt's side was assumed. */
+  sidesSure: boolean;
+  timeline: MatchPercents;
 }

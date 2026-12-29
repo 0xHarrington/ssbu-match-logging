@@ -384,11 +384,12 @@ def test_the_card_warns_when_the_percents_contradict_it(vision_env):
 
     assert says() is None, "no timeline has arrived yet"
     side = {"points": [[1, 0]], "knockouts": [], "lastSeenAt": 90}
+    play_ended = time.time() - 15
     timeline = {
         "captureSessionId": "percents-1",
         "matchNumber": 3,
-        "startedAt": 1,
-        "endedAt": 90,
+        "startedAt": play_ended - 90,
+        "endedAt": play_ended,
         "joinedLate": False,
         "interrupted": False,
         "endSeen": True,
@@ -402,6 +403,37 @@ def test_the_card_warns_when_the_percents_contradict_it(vision_env):
     agreeing = {**timeline, "stocksLost": [3, 1], "stocksLeft": 2}
     assert client.post("/api/percents", json=agreeing).status_code == 200
     assert says() is None
+
+
+def test_the_card_is_not_checked_against_an_older_match_with_its_number(vision_env):
+    """Match numbers start at 1 again when the server restarts."""
+    service, client = vision_env
+    reading = {"winnerSide": "right", "stocks": 2, "winnerSure": 1, "stocksSure": 1}
+    queue_card(
+        service,
+        captureSessionId="percents-2",
+        matchNumber=1,
+        mattSide="right",
+        reading=reading,
+    )
+    side = {"points": [[1, 0]], "knockouts": [], "lastSeenAt": 1}
+    an_hour_ago = time.time() - 3600
+    older = {
+        "captureSessionId": "percents-2",
+        "matchNumber": 1,
+        "startedAt": an_hour_ago - 90,
+        "endedAt": an_hour_ago,
+        "joinedLate": False,
+        "interrupted": False,
+        "endSeen": True,
+        "stocksLost": [2, 3],
+        "winner": 0,
+        "stocksLeft": 1,
+        "sides": [side, side],
+    }
+    assert client.post("/api/percents", json=older).status_code == 200
+    card = client.get("/api/vision/pending").get_json()["pending"][0]
+    assert card["percentsSay"] is None
 
 
 def test_saved_frames_are_served_with_corrected_colours(vision_env):
@@ -473,13 +505,13 @@ def test_concurrent_confirms_log_once(vision_env, appmod: ModuleType, monkeypatc
     item = client.get("/api/vision/pending").get_json()["pending"][0]
     before = len(appmod.data_manager._load_data())
 
-    real_add_game = appmod.data_manager.add_game
+    real_add_game = appmod.data_manager.add_game_with_id
 
-    def slow_add_game(payload: dict[str, Any]) -> bool:
+    def slow_add_game(payload: dict[str, Any]) -> str | None:
         time.sleep(0.2)
         return real_add_game(payload)
 
-    monkeypatch.setattr(appmod.data_manager, "add_game", slow_add_game)
+    monkeypatch.setattr(appmod.data_manager, "add_game_with_id", slow_add_game)
 
     # Hold both confirms at queue.get so both have seen the item before
     # either claims it; without this the loser could legitimately 404 on
@@ -541,7 +573,7 @@ def test_confirm_add_failure_restores_pending_item(
     before = len(appmod.data_manager._load_data())
     url = f"/api/vision/pending/{item['id']}/confirm"
 
-    monkeypatch.setattr(appmod.data_manager, "add_game", lambda payload: False)
+    monkeypatch.setattr(appmod.data_manager, "add_game_with_id", lambda payload: None)
     res = client.post(url, json=_confirm_payload(item))
     assert res.status_code == 500
     assert res.get_json() == {"success": False, "message": "Failed to log game"}

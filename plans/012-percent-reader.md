@@ -74,7 +74,7 @@ Templates come from 158 hand-read moments in 8 of the 40 matches.
 | Fresh hand-read frames from the other matches, 147 readable | 143 right, 1 no reading, 3 wrong, each by 0.4 or less |
 | Blank or covered meters, 12 | none given a number |
 | Match starts and ends, whole recording | 40 of 40 matches, none extra |
-| Winner's stocks against the match log | 37 of 38 right, 1 left open, none wrong |
+| Winner's stocks against the match log, meters held where they were first found | 37 of 38 right, 1 left open, none wrong |
 | Every corner off by up to 16 px | always found; 794 of 882 reads right, 6 wrong |
 | Match 37 as a live webcam in Chromium | 10 reads a second, right result; dragging a corner mid-match keeps one timeline |
 | White banner after a knockout, 23 checked | average colour cast 10.8% filmed, 5.6% corrected; Battlefield 30% to 8% |
@@ -100,8 +100,71 @@ After the 147-frame check the tenths digit was made stricter (lead 0.01 to
 no reading. The rules for focus, interruptions and match ends were also worked
 out on this recording. A second night of footage is the fair test of all of it.
 
+## Replayed through the live path, 2026-12-29
+
+The digit reads behind the table above were not kept, so the recording was read
+again with `frontend/tools/replay-percents.mjs`, which feeds ffmpeg frames to the
+page's own `PercentMonitor`, meter search included. Its reads are kept beside the
+timelines.
+
+```bash
+cd frontend && node tools/replay-percents.mjs VIDEO TRUTH.json OUT_DIR 6
+```
+
+| Check | Result |
+|---|---|
+| Matches found | 40 of 40, none extra, in both runs |
+| Winner's stocks, six pieces side by side (about 4 min) | 36 of 38 right, 2 left open, none wrong |
+| Winner's stocks, one uncut pass (about 16 min) | 35 of 38 right, 3 left open, none wrong |
+| Same command twice | identical timelines |
+| Last read before a knockout against the picture, 48 knockouts read by eye | 32 exact, 16 low, none high |
+| Loser's last percent against the picture, 12 | 10 exact, 2 low by 1.2 |
+
+- The 37 of 38 above held the meters where they were first found. Live, the
+  search runs again after every match and settles a fraction of a pixel
+  differently, and a digit that was just legible stops being so. Match 5 is the
+  extra open one: Matt's last 62.8% shows for four seconds and is never
+  accepted, because its tenths digit leads the next best by 0.009 to 0.020 and
+  the reader asks for 0.025.
+- The low knockouts are low by a median of 15.6 points and at most 32.8. Each is
+  a hit that landed 0.6 s or less before the meter went blank. In 10 of the 16
+  the reader got the right number once and dropped it, because a percent counts
+  only when it repeats. Believing a lone last read before a blank would have
+  fixed those 10 and one of the two low last percents, and broken none of the
+  60 checked. That rule is not built: it needs the simulated-trouble table above
+  run against it first.
+
+## Link and chart, 2026-12-29
+
+- **Link.** Confirming a card writes `DATA_DIR/vision/match_links.json`: match
+  id to capture session, match number, Matt's side, whether the names were read
+  (`sidesSure`) and when the card was queued. The id is the row that was
+  written, not the last row of the log. The match CSV is unchanged.
+- **Finding the timeline** happens on each read, because it can arrive after the
+  card. A restarted server numbers matches from 1 again under the same session
+  id, so the number alone is not enough: the timeline must have ended from 45 s
+  before the card was queued to 5 s after, and one that ended before the card
+  beats one that ended after. Outside that window there is no chart. The confirm
+  card's warning uses the same rule.
+- **Sides.** When the names were not read, the side is the page's switch.
+  Swapping the two fighters on the card flips the stored side; the chart still
+  says the sides were assumed.
+- **Delete and undo** drop the link. An edit keeps it.
+- **Chart.** `GET /api/percents/linked` lists the matches with a timeline, and
+  their rows get a chart button; `GET /api/matches/<id>/percents` serves one.
+  The chart calls its numbers "last read before each lost stock" and says they
+  are a floor. It gives no stock count for a timeline that joined late or was
+  interrupted, and no final knockout when the end was not seen.
+
 ## Limits
 
+- A knockout percent is a floor: one in three was low on this recording (see
+  above).
+- A card queued more than 45 s after its match ended gets no chart. The window
+  is set from one night's card timing and no live session.
+- After a server restart mid-session the capture page's list of matches shows
+  stale rows until the new count passes the old one. Timelines are labelled
+  correctly.
 - Never run on an iPhone. The webcam test used a desktop browser.
 - The first match is joined late if it starts before the meters are found, which
   takes two to three seconds of visible percents. Its stocks are then unknown.
@@ -112,8 +175,7 @@ out on this recording. A second night of footage is the fair test of all of it.
 - One meter blocked for 1.25 s or more while it shows 0.0% counts as a lost stock.
   That is the price of counting self-destructs at 0.0%.
 - Below about five reads a second more matches are left open.
-- A final hit that shows for a single read is missed, so a kill percent can be
-  one hit low. Two identical wrong reads in a row are believed for a second.
+- Two identical wrong reads in a row are believed for a second.
 - Healing shows up a second late, because a fall must hold.
 - Colour is right at black and white only; the colours in between are unchecked.
 - The confirm card's check needs the server's match number. A timeline sent

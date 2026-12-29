@@ -7,6 +7,7 @@ import MatchupHistoryCard from './components/MatchupHistoryCard';
 import SessionTiles from './components/SessionTiles';
 import SessionMatchesCard from './components/SessionMatchesCard';
 import StagesThisSession from './components/StagesThisSession';
+import type { MatchCharts } from './components/ChartButton';
 import MomentumHero from './narrow/MomentumHero';
 import TapeHero from './narrow/TapeHero';
 import StatsTab from './narrow/StatsTab';
@@ -33,6 +34,7 @@ interface SessionDetailsProps {
   wide: boolean;
   onSeeAll: () => void;
   onEditMatch: (m: Match) => void;
+  charts: MatchCharts;
   onAutoDetect: () => void;
 }
 
@@ -47,7 +49,7 @@ function NoSession() {
   );
 }
 
-function Dashboard({ live, shayneChar, mattChar, onSeeAll, onEditMatch, onAutoDetect }: Omit<SessionDetailsProps, 'live' | 'wide'> & { live: LiveSession }) {
+function Dashboard({ live, shayneChar, mattChar, onSeeAll, onEditMatch, charts, onAutoDetect }: Omit<SessionDetailsProps, 'live' | 'wide'> & { live: LiveSession }) {
   const matchup = useMatchup(shayneChar, mattChar, live.matches);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -65,19 +67,19 @@ function Dashboard({ live, shayneChar, mattChar, onSeeAll, onEditMatch, onAutoDe
       <MatchupHistoryCard matchup={matchup} />
       <SessionTiles live={live} />
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.15fr) minmax(0,1fr)', gap: 20 }}>
-        <SessionMatchesCard matches={live.matches} total={live.totalGames} onSeeAll={onSeeAll} onEdit={onEditMatch} />
+        <SessionMatchesCard matches={live.matches} total={live.totalGames} onSeeAll={onSeeAll} onEdit={onEditMatch} charts={charts} />
         <StagesThisSession stages={live.stages} />
       </div>
     </div>
   );
 }
 
-export default function SessionDetails({ live, shayneChar, mattChar, wide, onSeeAll, onEditMatch, onAutoDetect }: SessionDetailsProps) {
+export default function SessionDetails({ live, shayneChar, mattChar, wide, onSeeAll, onEditMatch, charts, onAutoDetect }: SessionDetailsProps) {
   const [tab, setTab] = useState<Tab>('session');
 
   if (wide) {
     return live ? (
-      <Dashboard live={live} shayneChar={shayneChar} mattChar={mattChar} onSeeAll={onSeeAll} onEditMatch={onEditMatch} onAutoDetect={onAutoDetect} />
+      <Dashboard live={live} shayneChar={shayneChar} mattChar={mattChar} onSeeAll={onSeeAll} onEditMatch={onEditMatch} charts={charts} onAutoDetect={onAutoDetect} />
     ) : (
       <NoSession />
     );
@@ -99,7 +101,7 @@ export default function SessionDetails({ live, shayneChar, mattChar, wide, onSee
             {live.displayName} · {live.totalGames} game{live.totalGames === 1 ? '' : 's'} · {formatDuration(live.durationMinutes)}
             {live.isActive ? '' : ' · ended'}
           </div>
-          <MomentumHero live={live} onSeeAll={onSeeAll} onEditMatch={onEditMatch} />
+          <MomentumHero live={live} onSeeAll={onSeeAll} onEditMatch={onEditMatch} charts={charts} />
         </>
       )}
       {tab === 'tape' && live && <TapeHero live={live} />}

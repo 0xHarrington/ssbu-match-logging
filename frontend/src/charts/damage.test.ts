@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import type { LinkedPercents } from '../types';
+import { damageStory, notesFor, percentAt, summaryOf } from './damage';
+import fixture from './fixtures/timelines.json';
+
+type Timeline = LinkedPercents['timeline'];
+// JSON has no tuples, so its types are wider than the real ones.
+const { finished, bothOut } = fixture as unknown as Record<'finished' | 'bothOut', Timeline>;
+
+const linked = (timeline: Timeline, fields: Partial<LinkedPercents> = {}): LinkedPercents => ({
+  matchId: 'm',
+  mattSide: 'right',
+  sidesSure: true,
+  timeline,
+  ...fields,
+});
+const percents = (steps: ReadonlyArray<readonly [number, number]>) => steps.map(([, p]) => p);
+
+describe('damageStory', () => {
+  it('gives each player the line of their side', () => {
+    const right = damageStory(linked(finished)).lines;
+    const left = damageStory(linked(finished, { mattSide: 'left' })).lines;
+    expect(percents(right.Matt.lost)).toEqual([73.4, 99.2, 146]);
+    expect(percents(right.Shayne.lost)).toEqual([177.6, 101.9]);
+    expect(left.Matt.steps).toEqual(right.Shayne.steps);
+  });
+
+  it('counts time from the start of the match', () => {
+    const { seconds, lines } = damageStory(linked(finished));
+    expect(seconds).toBeCloseTo(131.2);
+    expect(lines.Matt.steps[0]).toEqual([0, 0]);
+    expect(lines.Matt.steps[1][0]).toBeCloseTo(7.6);
+  });
+
+  it('drops to zero at the knockout, not when the next stock shows up', () => {
+    const { steps } = damageStory(linked(finished)).lines.Matt;
+    const drop = steps.findIndex(([, p], i) => i > 0 && p === 0);
+    expect(steps[drop - 1][1]).toBe(73.4);
+    expect(steps[drop][0]).toBeCloseTo(34.3);
+  });
+
+  it('leaves the last knockout without a return to zero', () => {
+    const { Matt, Shayne } = damageStory(linked(finished)).lines;
+    expect(Matt.out).toBe(true);
+    expect(Matt.end[1]).toBe(146);
+    expect(Matt.end[0]).toBeCloseTo(126.9);
+    expect(Matt.steps[Matt.steps.length - 1][1]).toBe(146);
+    expect(Shayne.out).toBe(false);
+    expect(Shayne.end[1]).toBe(77.1);
+  });
+
+  it('counts the last stock of both when they went out together', () => {
+    const { lines, winner, stocksLost } = damageStory(linked(bothOut, { mattSide: 'left' }));
+    expect(winner).toBe('Matt');
+    expect(stocksLost).toEqual({ Matt: 1, Shayne: 3 });
+    expect(percents(lines.Matt.lost)).toEqual([143.8]);
+    expect(percents(lines.Shayne.lost)).toEqual([92.6, 84.9, 51.4]);
+    expect([lines.Matt.out, lines.Shayne.out]).toEqual([true, true]);
+  });
+
+  it('claims no last knockout and no counts when the end was not seen', () => {
+    const { lines, winner, stocksLost } = damageStory(linked({ ...finished, endSeen: false }));
+    expect([winner, stocksLost]).toEqual([null, null]);
+    expect([lines.Matt.out, lines.Shayne.out]).toEqual([false, false]);
+    expect(percents(lines.Matt.lost)).toEqual([73.4, 99.2]);
+  });
+
+  it.each(['joinedLate', 'interrupted'] as const)('claims no counts when %s, but still who went last', (flag) => {
+    const { lines, winner, stocksLost } = damageStory(linked({ ...finished, [flag]: true }));
+    expect([winner, stocksLost]).toEqual(['Shayne', null]);
+    expect(lines.Matt.out).toBe(true);
+    expect(percents(lines.Matt.lost)).toEqual([73.4, 99.2, 146]);
+  });
+
+  it('claims nothing about the end of a match nobody won', () => {
+    const [a, b] = finished.sides;
+    const quit = { ...finished, sides: [a, { ...b, knockouts: [] }] as const };
+    const { lines, winner, stocksLost } = damageStory(linked(quit));
+    expect([winner, stocksLost]).toEqual([null, null]);
+    expect(lines.Matt.out).toBe(false);
+  });
+});
+
+describe('percentAt', () => {
+  const { Matt, Shayne } = damageStory(linked(finished)).lines;
+
+  it('holds a percent until the next change', () => {
+    expect(percentAt(Matt, 0)).toBe(0);
+    expect(percentAt(Matt, 7.5)).toBe(0);
+    expect(percentAt(Matt, 7.7)).toBe(13.8);
+    expect(percentAt(Matt, 34)).toBe(73.4);
+    expect(percentAt(Matt, 34.4)).toBe(0);
+  });
+
+  it('has none after the last read, or before the first', () => {
+    expect(percentAt(Matt, 128)).toBeNull();
+    expect(percentAt(Shayne, 128)).toBe(77.1);
+    expect(percentAt({ ...Matt, steps: [[5, 10]] }, 4)).toBeNull();
+  });
+});
+
+describe('notesFor', () => {
+  const log = { winner: 'Shayne', stocks_remaining: 1 };
+  const notes = (timeline: Timeline, match = log as { winner: string; stocks_remaining: number | string | null }, fields = {}) => {
+    const data = linked(timeline, fields);
+    return notesFor(damageStory(data), data, match);
+  };
+
+  it('says nothing when the timeline is whole and agrees with the log', () => {
+    expect(notes(finished)).toEqual([]);
+    expect(notes(finished, { winner: 'Shayne', stocks_remaining: '1.0' })).toEqual([]);
+    expect(notes(finished, { winner: 'Shayne', stocks_remaining: null })).toEqual([]);
+  });
+
+  it('says what each flag leaves out', () => {
+    expect(notes({ ...finished, joinedLate: true })[0]).toMatch(/began partway/);
+    expect(notes({ ...finished, interrupted: true })[0]).toMatch(/lost stock may be missing/);
+    expect(notes({ ...finished, endSeen: false })[0]).toMatch(/end of the match wasn’t seen/);
+  });
+
+  it('says so when a sure timeline contradicts the log', () => {
+    expect(notes(finished, { winner: 'Matt', stocks_remaining: 1 })[0]).toBe(
+      'This doesn’t match the log: the percents have Shayne winning with 1 stock left.',
+    );
+    expect(notes(finished, { winner: 'Shayne', stocks_remaining: 2 })[0]).toBe(
+      'This doesn’t match the log: the percents have Shayne winning with 1 stock left.',
+    );
+    expect(notes({ ...finished, joinedLate: true }, { winner: 'Matt', stocks_remaining: 1 })[1]).toBe(
+      'This doesn’t match the log: the percents have Shayne winning.',
+    );
+  });
+
+  it('never contradicts the log on a guess', () => {
+    const wrong = { winner: 'Matt', stocks_remaining: 1 };
+    expect(notes({ ...finished, endSeen: false }, wrong)).toHaveLength(1);
+    const assumed = notes(finished, wrong, { sidesSure: false });
+    expect(assumed).toHaveLength(1);
+    expect(assumed[0]).toMatch(/whose is assumed/);
+  });
+});
+
+describe('summaryOf', () => {
+  it('has only a last read for a player who lost no stock', () => {
+    const [a, b] = finished.sides;
+    const clean = { ...finished, sides: [{ ...a, knockouts: [] }, b] as const };
+    expect(summaryOf(damageStory(linked(clean)), ['Shayne'])).toBe('Damage over 2:11. Shayne: still in, last read at 77%.');
+  });
+
+  it('says in words what the chart shows', () => {
+    expect(summaryOf(damageStory(linked(finished)), ['Matt', 'Shayne'])).toBe(
+      'Damage over 2:11. Matt’s last read before each lost stock: 73%, 99% and 146%. Shayne’s last read before each lost stock: 178% and 102%; still in, last read at 77%.',
+    );
+    expect(summaryOf(damageStory(linked(bothOut, { mattSide: 'left' })), ['Matt', 'Shayne'])).toBe(
+      'Damage over 1:14. Matt’s last read before the lost stock: 144%. Shayne’s last read before each lost stock: 93%, 85% and 51%.',
+    );
+  });
+
+  it('claims no end that was not seen', () => {
+    expect(summaryOf(damageStory(linked({ ...finished, endSeen: false })), ['Shayne', 'Matt'])).toBe(
+      'Damage over 2:11. Shayne’s last read before each lost stock: 178% and 102%; last read at 77%. Matt’s last read before each lost stock: 73% and 99%; last read at 146%.',
+    );
+  });
+});

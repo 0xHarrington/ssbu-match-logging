@@ -219,6 +219,14 @@ suit line plots and pulled attention from the numbers. ECharts did not come back
   colour-blind readers.
 - **Tearsheet PNGs:** charts on `PlayerTearsheet` must use literal colours and no
   `<image>` icons, because html2canvas renders SVG without the page's CSS.
+- **Damage chart (2026-12-29):** one match's percent timeline, opened from the
+  match's row where a timeline is linked (`/api/percents/linked`,
+  `/api/matches/<id>/percents`). Two stepped lines on one axis, with the last
+  read before each lost stock in text above the plot and a dot in the player's
+  colour beside every number on it. `damage.ts` decides what a timeline may
+  claim: no stock count when it joined late or was interrupted, and no final
+  knockout or winner when the end was not seen. `damageLayout.ts` does the
+  geometry. It is not on the tearsheet.
 - **Known data gap:** about 220 games from Oct–Nov 2025 have a unix timestamp in the
   `stage` column. `/api/game_log` treats them as `No Stage`; the CSV is unchanged.
 - **Unused endpoints:** the timeline and heatmap routes (per user, per character, and
@@ -278,7 +286,8 @@ first, label by using.
   `{t, p1_pct, p2_pct, stock_events[]}` as a per-match JSON artifact, chart it
   on a match detail view. Homography calibration (corner-tap) enters here,
   where classical CV needs it. *(2026-12-24: the percent reader is live in the
-  browser rather than in server-side OpenCV; see `plans/012`.)*
+  browser rather than in server-side OpenCV; see `plans/012`. 2026-12-29: the
+  series is linked to its logged match and charted from the match's row.)*
 - **V2 (optional):** on-device ONNX/WebGPU for offline/private capture, and/or
   auto-submit with a 10-s undo window once measured precision justifies it.
 
