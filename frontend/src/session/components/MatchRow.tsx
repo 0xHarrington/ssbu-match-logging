@@ -31,20 +31,35 @@ const iconButton: CSSProperties = {
   justifyContent: 'center',
 };
 
+const cutShort: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
+
 export default function MatchRow({ match, onEdit, charts, compact = false }: MatchRowProps) {
   const { home } = useViewer();
   const winColor = winnerColorVar(String(match.winner));
   const fontSize = compact ? 13 : 14;
   const hasChart = charts?.ids.has(match.match_id) ?? false;
-  // The second button leaves a phone too little room for both names on one line.
-  const nameWrap = hasChart ? 'normal' : 'nowrap';
+  const stage = match.stage || 'No Stage';
+  const time = matchTime(match.datetime);
   const charFor = (p: 'Matt' | 'Shayne') =>
     p === 'Matt' ? match.matt_character : match.shayne_character;
   const first = home;
   const second = home === 'Matt' ? ('Shayne' as const) : ('Matt' as const);
 
+  const against = (
+    <>
+      <span style={{ color: 'var(--faint)', fontSize: 12, flex: '0 0 auto' }}>vs</span>
+      <span style={{ color: PLAYER_COLOR_VAR[second], ...cutShort }}>{charFor(second)}</span>
+    </>
+  );
+  const editButton = onEdit && (
+    <button onClick={() => onEdit(match)} aria-label="Edit match" style={hasChart ? { ...iconButton, padding: 0 } : iconButton}>
+      ✎
+    </button>
+  );
+
   return (
     <div
+      className={hasChart ? 'match-row-with-chart' : undefined}
       style={{
         display: 'flex',
         gap: 10,
@@ -57,17 +72,25 @@ export default function MatchRow({ match, onEdit, charts, compact = false }: Mat
     >
       <div style={{ width: 6, alignSelf: 'stretch', borderRadius: 4, background: winColor, flex: '0 0 auto' }} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', flexWrap: nameWrap === 'normal' ? 'wrap' : 'nowrap', alignItems: 'center', gap: '0 8px', fontSize, fontWeight: 600, color: 'var(--fg-light)' }}>
-          <span style={{ color: PLAYER_COLOR_VAR[first], whiteSpace: nameWrap, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {charFor(first)}
-          </span>
-          <span style={{ color: 'var(--faint)', fontSize: 12, flex: '0 0 auto' }}>vs</span>
-          <span style={{ color: PLAYER_COLOR_VAR[second], whiteSpace: nameWrap, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {charFor(second)}
-          </span>
+        {/* The second button leaves a phone too little room for both names on
+            one line. The line then breaks before "vs", never inside a name. */}
+        <div style={{ display: 'flex', flexWrap: hasChart ? 'wrap' : 'nowrap', alignItems: 'center', gap: '0 8px', fontSize, fontWeight: 600, color: 'var(--fg-light)' }}>
+          <span style={{ color: PLAYER_COLOR_VAR[first], ...cutShort }}>{charFor(first)}</span>
+          {hasChart ? (
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>{against}</span>
+          ) : (
+            against
+          )}
         </div>
-        <div style={{ fontSize: 11, color: 'var(--gray)', fontFamily: 'var(--font-mono)', marginTop: 2 }}>
-          {match.stage || 'No Stage'} · {matchTime(match.datetime)}
+        <div style={{ display: hasChart ? 'flex' : 'block', fontSize: 11, color: 'var(--gray)', fontFamily: 'var(--font-mono)', marginTop: 2 }}>
+          {hasChart ? (
+            <>
+              <span style={cutShort}>{stage}</span>
+              <span style={{ flex: '0 0 auto', whiteSpace: 'pre' }}>{` · ${time}`}</span>
+            </>
+          ) : (
+            `${stage} · ${time}`
+          )}
         </div>
       </div>
       <div style={{ textAlign: 'right', flex: '0 0 auto' }}>
@@ -76,15 +99,13 @@ export default function MatchRow({ match, onEdit, charts, compact = false }: Mat
           {stocksLabel(match.stocks_remaining)} left
         </div>
       </div>
-      {charts && hasChart && <ChartButton onClick={() => charts.open(match)} style={iconButton} />}
-      {onEdit && (
-        <button
-          onClick={() => onEdit(match)}
-          aria-label="Edit match"
-          style={iconButton}
-        >
-          ✎
-        </button>
+      {charts && hasChart ? (
+        <div className="match-row-buttons">
+          <ChartButton onClick={() => charts.open(match)} style={iconButton} />
+          {editButton}
+        </div>
+      ) : (
+        editButton
       )}
     </div>
   );
