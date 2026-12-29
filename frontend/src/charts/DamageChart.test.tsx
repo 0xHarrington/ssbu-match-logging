@@ -59,7 +59,7 @@ describe('DamageNumbers', () => {
 });
 
 describe('wording', () => {
-  // A third of the reads before a knockout miss the hit that took the stock, so
+  // One in eight reads before a knockout misses the hit that took the stock, so
   // none of them may be called the percent of the knockout.
   it('never calls a last read the percent a stock was lost at', async () => {
     giveSize(600, 900);
@@ -70,6 +70,7 @@ describe('wording', () => {
       expect(page.querySelectorAll('[data-mark="line"]')).toHaveLength(2);
       expect(page.innerHTML).not.toMatch(/lost at|out at|KO at|knocked out|knockout percent|ended on/i);
       expect(page.innerHTML).toContain('the last read is a floor');
+      expect(page.innerHTML).toContain('on the test night one in eight was low');
       await close();
     }
   });

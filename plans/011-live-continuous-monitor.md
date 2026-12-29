@@ -84,8 +84,9 @@ log are expected.
 4. **Stats** from the timeline: kill percents, damage per stock, damage
    strings, first hit, lead changes, comebacks.
    Not before the reader catches the hit that takes a stock: on the first
-   recording the last percent read before a knockout was low in one of three
-   (`plans/012`, "Replayed through the live path").
+   recording, one night, the last percent read before a knockout is low in one
+   of eight, down from one of three (`plans/012`, "The last hit before a
+   knockout").
 
 ## First recording: 2026-12-23, 21:48:30 to 23:50:01 ET
 
