@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VisionCard, VisionMatchState } from '../types';
-import { recordMatch, resultLabel, type SeenMatch } from './matchHistory';
+import { numberInPlay, recordMatch, resultLabel, type SeenMatch } from './matchHistory';
 
 const match = (number: number, inMatch = true): VisionMatchState => ({
   number,
@@ -57,6 +57,30 @@ describe('recordMatch', () => {
     let seen = recordMatch([], match(1), null, 10);
     seen = recordMatch(seen, match(2), card(1), 60);
     expect(seen.map((m) => m.card?.matchNumber ?? null)).toEqual([1, null]);
+  });
+});
+
+describe('numberInPlay', () => {
+  const after = (...reads: Array<[VisionMatchState, number]>) =>
+    numberInPlay(
+      reads.reduce<readonly SeenMatch[]>((seen, [m, at]) => recordMatch(seen, m, null, at), []),
+    );
+
+  it('is null before the first match', () => {
+    expect(after()).toBeNull();
+    expect(after([match(0, false), 5])).toBeNull();
+  });
+
+  it('stays on a match that is over until the next one starts', () => {
+    expect(after([match(1), 10], [match(2), 60], [match(2, false), 200])).toBe(2);
+  });
+
+  it('follows the server when its numbers start at 1 again', () => {
+    const night: Array<[VisionMatchState, number]> = [[match(1), 10], [match(2), 200], [match(3), 400]];
+    const restarted: Array<[VisionMatchState, number]> = [[match(0, false), 500], [match(1), 600]];
+    expect(after(...night, ...restarted)).toBe(1);
+    expect(after(...night, ...restarted, [match(1, false), 700])).toBe(1);
+    expect(after(...night, ...restarted, [match(1, false), 700], [match(2), 800])).toBe(2);
   });
 });
 

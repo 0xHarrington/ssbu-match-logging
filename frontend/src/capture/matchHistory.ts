@@ -28,6 +28,17 @@ export function recordMatch(
   }));
 }
 
+/** The server's number for the match in play, or for the last one between
+ *  matches. The server counts from 1 again after a restart, so this is the match
+ *  seen last, not the one that was added last or has the highest number. */
+export function numberInPlay(seen: readonly SeenMatch[]): number | null {
+  const latest = seen.reduce<SeenMatch | null>(
+    (last, m) => (last === null || m.lastSeen >= last.lastSeen ? m : last),
+    null,
+  );
+  return latest?.number ?? null;
+}
+
 /** One line saying how a match ended, or null while that is open. */
 export function resultLabel({ card }: SeenMatch): string | null {
   if (!card) return null;
