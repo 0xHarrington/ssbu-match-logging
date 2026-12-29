@@ -33,7 +33,7 @@ function Readout({ story, order, at }: { story: DamageStory; order: readonly Pla
       {children}
     </div>
   );
-  if (at === null) return row('Tap or point for any moment’s last read.');
+  if (at === null) return row('Tap or point for a moment’s last read.');
   return row(
     <>
       <span style={{ fontFamily: MONO, color: INK.strong }}>{formatClock(at)}</span>
