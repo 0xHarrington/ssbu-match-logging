@@ -12,7 +12,7 @@ import {
   drawValues, inUnits, judge, LARGEST_MISS, lowReadAllowance, lowReadsAmong, median, medianByMatch, quantile, rangeOf, SEED,
   type DrawnValue, type Gap, type RawGap,
 } from './resample';
-import { sessionFacts, type SessionFacts } from './sessionFacts';
+import { sessionFacts, type Filmed, type SessionFacts } from './sessionFacts';
 import { rateOf } from './stats';
 
 type PerPlayer<T> = Readonly<Record<Player, T>>;
@@ -362,6 +362,7 @@ export interface MatchSummary {
   readonly matchId: string;
   /** As the log has it. */
   readonly datetime: string;
+  readonly stage: string;
   readonly fighters: PerPlayer<string>;
   readonly seconds: number;
   readonly endSeen: boolean;
@@ -383,6 +384,7 @@ function summaryOf({ lead, logged, seconds, damage, ...match }: MatchReads): Mat
   return {
     matchId: match.matchId,
     datetime: logged.datetime,
+    stage: logged.stage,
     fighters: match.fighters,
     seconds: inUnits(seconds),
     endSeen: match.endSeen,
@@ -408,6 +410,8 @@ export interface StatsByName {
   readonly firstDamage: FirstDamage | TooFew<number>;
 }
 
+export type StatName = keyof StatsByName;
+
 /** The stats that set the two players against each other, in the page's order. */
 const PLAYER_GAPS = ['lastRead', 'stockLength', 'damagePerMatch', 'firstLead', 'timeAhead', 'firstDamage'] as const;
 export type PlayerGap = (typeof PLAYER_GAPS)[number];
@@ -429,10 +433,9 @@ function clearPlayerGapsIn(stats: StatsByName): PlayerGap[] {
   });
 }
 
-/** Everything a page of damage stats shows for one session, from its timelines
- *  and its rows in the log, in any order. The random draws take a moment, so
- *  call it once for each session loaded and not on every render. */
-export function timelineStats(percents: readonly LinkedPercents[], matches: readonly Match[]): TimelineStats {
+/** The matches with a timeline and a row in the log, in the order they were
+ *  played, and what was read in those that count. */
+function readSession(percents: readonly LinkedPercents[], matches: readonly Match[]): { filmed: Filmed[]; used: MatchReads[] } {
   const rows = new Map(matches.map((match) => [match.match_id, match]));
   const filmed = percents
     .flatMap((linked) => {
@@ -443,6 +446,18 @@ export function timelineStats(percents: readonly LinkedPercents[], matches: read
   const used = filmed
     .filter(({ linked }) => leftOutBecause(linked).length === 0)
     .map(({ linked, logged }) => readMatch(linked, logged));
+  return { filmed, used };
+}
+
+/** `timelineStats(…).matches` on its own, which is quick. */
+export const sessionMatches = (percents: readonly LinkedPercents[], matches: readonly Match[]): MatchSummary[] =>
+  readSession(percents, matches).used.map(summaryOf);
+
+/** Everything a page of damage stats shows for one session, from its timelines
+ *  and its rows in the log, in any order. The random draws take a moment, so
+ *  call it once for each session loaded and not on every render. */
+export function timelineStats(percents: readonly LinkedPercents[], matches: readonly Match[]): TimelineStats {
+  const { filmed, used } = readSession(percents, matches);
   const whole = used.filter((match) => match.whole);
   const stats: StatsByName = {
     lastRead: stockStat(used, LAST_READ),

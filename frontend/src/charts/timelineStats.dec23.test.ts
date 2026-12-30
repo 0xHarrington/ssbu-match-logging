@@ -1,16 +1,11 @@
 // The night of 2026-12-23, filmed for 38 of its 69 games. The numbers were worked
 // out from the same timelines by a separate program in another language.
 import { describe, expect, it } from 'vitest';
-import type { LinkedPercents, Match, Player } from '../types';
-import session from './fixtures/session-2026-12-23.json';
-import { timelineStats, type MatchupRow, type StockStat } from './timelineStats';
+import type { Player } from '../types';
+import { filmedMatches, matches, percents } from './fixtures/dec23';
+import { sessionMatches, timelineStats, type MatchupRow, type StockStat } from './timelineStats';
 
-// JSON has no tuples, so its types are wider than the real ones.
-const { matches, percents } = session as unknown as { matches: Match[]; percents: LinkedPercents[] };
-/** The 31 games nobody filmed count only towards how many were logged. */
-const unfilmed = Array.from({ length: 31 }, (_, i): Match => ({ ...matches[0], match_id: `unfilmed${i}` }));
-
-const stats = timelineStats(percents, [...unfilmed, ...matches]);
+const stats = timelineStats(percents, matches);
 
 /** A stat that has enough to show, or a failed test. */
 function shown<T extends { enough: boolean }>(stat: T): Extract<T, { enough: true }> {
@@ -171,11 +166,16 @@ describe('the matches one by one', () => {
     numbered.filter(keep).map(({ number }) => number);
 
   it('come in the order they were played, with their fighters and logged time', () => {
-    expect(stats.matches.map(({ matchId }) => matchId)).toEqual(matches.map((m) => m.match_id));
+    expect(stats.matches.map(({ matchId }) => matchId)).toEqual(filmedMatches.map((m) => m.match_id));
     expect(stats.matches[0]).toMatchObject({
       datetime: 'Wed, 23 Dec 2026 21:53:12 GMT',
+      stage: 'Hollow Bastion',
       fighters: { Matt: 'Captain Falcon', Shayne: 'Snake' },
     });
+  });
+
+  it('can be had without the stats', () => {
+    expect(sessionMatches(percents, matches)).toEqual(stats.matches);
   });
 
   it('say which ends were not seen, and leave their lead out', () => {
