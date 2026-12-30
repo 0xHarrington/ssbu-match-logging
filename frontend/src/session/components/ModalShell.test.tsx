@@ -42,3 +42,16 @@ describe('the close button of a modal', () => {
     await close();
   });
 });
+
+describe('a modal with a backdrop', () => {
+  it('draws it behind the header, out of the way of clicks', async () => {
+    const { page, close } = await mount(
+      <ModalShell width={400} title="A modal" onClose={() => undefined} backdrop={<i>art</i>}>body</ModalShell>,
+    );
+    const art = page.querySelector('i')?.parentElement;
+    expect(art?.style.position).toBe('absolute');
+    expect(art?.style.pointerEvents).toBe('none');
+    expect(art?.getAttribute('aria-hidden')).toBe('true');
+    await close();
+  });
+});

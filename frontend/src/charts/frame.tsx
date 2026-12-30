@@ -208,15 +208,16 @@ interface YAxisProps {
   format?: (v: number) => string;
   /** Drawn heavier: 50% on a rate, zero on a lead. */
   base?: number;
+  fontFamily?: string;
 }
 
-export function YAxis({ y, ticks, x0, x1, format = pct, base }: YAxisProps) {
+export function YAxis({ y, ticks, x0, x1, format = pct, base, fontFamily = MONO }: YAxisProps) {
   return (
     <g>
       {ticks.map((v) => (
         <g key={v}>
           <line x1={x0} x2={x1} y1={y(v)} y2={y(v)} stroke={v === base ? INK.axis : INK.grid} strokeWidth={v === base ? 1.5 : 1} />
-          <Label x={x0 - 6} y={y(v) + 4} textAnchor="end" tone={v === base ? 'strong' : 'text'}>
+          <Label x={x0 - 6} y={y(v) + 4} fontFamily={fontFamily} textAnchor="end" tone={v === base ? 'strong' : 'text'}>
             {format(v)}
           </Label>
         </g>

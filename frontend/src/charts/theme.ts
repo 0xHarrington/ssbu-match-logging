@@ -45,6 +45,20 @@ export function diverging(difference: number, reach: number, above: string, belo
   return mix(INK.even, difference >= 0 ? above : below, Math.min(1, Math.abs(difference) / reach));
 }
 
+/** The game's own damage colours, from unhurt to about to go. Each is at least
+ *  3:1 on a card, enough for large figures only. */
+const HEAT: ReadonlyArray<readonly [number, string]> = [
+  [0, '#fbf1c7'], [35, '#fadb7a'], [70, '#fe9a2e'], [110, '#fb4934'], [170, '#dc322f'],
+];
+
+export function heat(percent: number): string {
+  const above = HEAT.findIndex(([from]) => percent < from);
+  if (above === -1) return HEAT[HEAT.length - 1][1];
+  if (above === 0) return HEAT[0][1];
+  const [[lo, cool], [hi, hot]] = [HEAT[above - 1], HEAT[above]];
+  return mix(cool, hot, (percent - lo) / (hi - lo));
+}
+
 export const pct = (v: number): string => `${Math.round(v)}%`;
 
 export const signed = (v: number, digits = 0): string => {
