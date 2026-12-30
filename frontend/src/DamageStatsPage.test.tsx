@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { DEC_23, matches, percents } from './charts/fixtures/dec23';
 import { madeUp, type MadeUpMatch } from './charts/fixtures/madeUp';
 import { many, mattWins } from './charts/fixtures/madeUpNights';
+import { heat } from './charts/theme';
 import DamageStatsPage from './DamageStatsPage';
 import { giveSize, mount, type Mounted } from './testing/mount';
 import type { LinkedPercents, Match } from './types';
@@ -57,6 +58,8 @@ describe('the page for December 23', () => {
   let page: HTMLElement;
   let requests: string[];
   let errors: number;
+  const LAST_READ = 'Last read before a lost stock';
+  const card = (name: string) => [...page.querySelectorAll('section')].find((s) => s.querySelector('h3')?.textContent === name)!;
 
   beforeAll(async () => {
     const logged = vi.spyOn(console, 'error');
@@ -87,10 +90,22 @@ describe('the page for December 23', () => {
     for (const number of [
       '125.6%', '131.1%', '86.8% to 144.3%', '91.4% to 153.3%', 'Median of 90 lost', 'Median of 86 lost',
       '47.9 s', '52.2 s', '33.4 to 71.5 s', '32.7 to 70.0 s', '323.0', '327.1', '13.3%', '24.6%', '62.1%',
-      '133.3%', '111.0 to 144.5', '114.1%', '85.6 to 139.3', '147.4%', '134.4 to 154.2', '132.2%', '102.8 to 140.1', '91.4%', '59.0 to 112.4',
+      '133.3%', '111.0 to 144.5', '114.1%', '85.6 to 139.3', '147.4%', '134.4 to 154.2', '132.2%', '102.8 to 140.1', '59.0 to 112.4',
       '60.1 s', '48.0 to 70.1', '44.8 s', '33.5 to 53.0', '61.5 s', '51.6 to 71.6', '49.3 s', '44.1 to 53.4', '34.5 s', '22.2 to 59.8',
       '14Matt', '22Shayne', '21On Matt', '15On Shayne', '2Too close to call', '8of 36 matches', '10of 36 matches',
     ]) expect(text).toContain(number);
+    // Shayne's middle half starts at 91.4% too, so this one is looked for in its row.
+    const row = card(LAST_READ).querySelector('[aria-label="Falcon v Zero Suit Samus"]')?.parentElement;
+    expect(row?.textContent).toContain('Shayne’s91.4%59.0 to 112.4');
+  });
+
+  it('colours by how high they are the last reads, and no other number', () => {
+    // Each big number is slanted, and is the plain colour or one of the game's.
+    const hot = [...page.querySelectorAll<HTMLElement>('span[style*="skewX"]')].filter(({ style }) => style.color !== 'var(--fg-light)');
+    const inCard = [...card(LAST_READ).querySelectorAll('span[style*="skewX"]')];
+    expect(hot).toEqual(inCard);
+    expect(hot.map(({ textContent }) => textContent)).toEqual(['125.6%', '131.1%', '133.3%', '147.4%', '114.1%', '132.2%', '91.4%']);
+    for (const { style, textContent } of hot) expect(style.color).toBe(heat(parseFloat(textContent ?? '')));
   });
 
   it('has none of the words that say who or what caused damage', () => {
@@ -98,7 +113,6 @@ describe('the page for December 23', () => {
   });
 
   it('splits no comeback and no win of a first leader by player', () => {
-    const card = (name: string) => [...page.querySelectorAll('section')].find((s) => s.querySelector('h3')?.textContent === name)!;
     expect(wordsIn(card('Comebacks'))).not.toMatch(/Matt|Shayne/);
     const lead = wordsIn(card('First lead'));
     expect(lead).toContain('That player won 24 of the 36');
