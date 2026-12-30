@@ -284,9 +284,16 @@ function wordsFor<Name extends StatName>(name: Name, stats: TimelineStats, order
 const NONE = 'No match in this session has a percent timeline, so there are no damage stats.';
 const NONE_LEFT = 'That leaves none for damage stats.';
 
-const tooFew = (n: number): string =>
-  `${n} match${n === 1 ? '' : 'es'} in this session ${n === 1 ? 'has' : 'have'} a percent timeline. ` +
-  `That's too few for these stats, which need ${MIN_LOST_STOCKS} lost stocks from each player or ${MIN_GAMES} matches.`;
+/** What there is, what is left out of it, and that the rest is too few. */
+function tooFew(stats: TimelineStats): string {
+  const { filmed, used } = stats.facts;
+  const out = leftOut(stats);
+  return [
+    `${filmed} match${filmed === 1 ? '' : 'es'} in this session ${filmed === 1 ? 'has' : 'have'} a percent timeline.`,
+    ...out,
+    `${out.length === 0 ? "That's" : `That leaves ${used},`} too few for these stats, which need ${MIN_LOST_STOCKS} lost stocks from each player or ${MIN_GAMES} matches.`,
+  ].join(' ');
+}
 
 /** `order` is the order the page shows the players in. */
 export function pageWords(stats: TimelineStats, night: Night, order: Order): PageWords {
@@ -294,7 +301,7 @@ export function pageWords(stats: TimelineStats, night: Night, order: Order): Pag
   const { filmed, used } = stats.facts;
   if (filmed === 0) return { kind: 'none', said: [NONE] };
   if (used === 0) return { kind: 'none', said: [[...leftOut(stats), NONE_LEFT].join(' ')] };
-  if (!names.some((name) => stats[name].enough)) return { kind: 'tooFew', said: [tooFew(filmed), ...leftOut(stats)] };
+  if (!names.some((name) => stats[name].enough)) return { kind: 'tooFew', said: [tooFew(stats)] };
   return {
     kind: 'stats',
     said: [source(stats, night), ...wholeMatches(stats), ...orderPlayed(stats), clearGaps(stats), readersError(night)],

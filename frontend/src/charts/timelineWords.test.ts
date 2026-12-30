@@ -47,11 +47,16 @@ describe('a session with too few timelines', () => {
     expect(wordsOf(statsOf([mattWins(0)])).said[0]).toMatch(/^1 match in this session has a percent timeline\. /);
   });
 
-  it('counts the timelines left out too, then says how many they are', () => {
-    const night = [...many(4, (i) => mattWins(i)), mattWins(4, { flags: { joinedLate: true } })];
-    expect(wordsOf(statsOf(night)).said).toEqual([
-      "5 matches in this session have a percent timeline. That's too few for these stats, which need 20 lost stocks from each player or 25 matches.",
-      "1 filmed match is left out because reading was interrupted, began late, or the name tags weren't read.",
+  it('says how many timelines are left out before how many that leaves, in one paragraph', () => {
+    // Matt loses no stock, so he never has the 20 that some stats need.
+    const lateFrom = (n: number, of: number) =>
+      many(of, (i) => mattWins(i, i < n ? {} : { flags: { joinedLate: true } }, { left: 3 }));
+    expect(wordsOf(statsOf(lateFrom(22, 26)))).toEqual({
+      kind: 'tooFew',
+      said: ["26 matches in this session have a percent timeline. 4 filmed matches are left out because reading was interrupted, began late, or the name tags weren't read. That leaves 22, too few for these stats, which need 20 lost stocks from each player or 25 matches."],
+    });
+    expect(wordsOf(statsOf(lateFrom(1, 2))).said).toEqual([
+      "2 matches in this session have a percent timeline. 1 filmed match is left out because reading was interrupted, began late, or the name tags weren't read. That leaves 1, too few for these stats, which need 20 lost stocks from each player or 25 matches.",
     ]);
   });
 
