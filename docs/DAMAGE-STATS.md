@@ -59,9 +59,9 @@ the median with a 95% range.
 |---|---|
 | No timeline | no card on the session's page; the damage page says that no match has one |
 | Every timeline left out | no card either; the damage page says how many are left out, the possible reasons, and that none remain |
-| Every stat under its minimum | the columns, and the number of filmed matches with the minimums |
+| Every stat under its minimum | the columns, and the number of filmed matches with the minimums; when some are left out, also how many that leaves |
 | Some stats under their minimum | those keep their name and say what they need and what the session has |
-| Some timelines left out | how many, and the possible reasons; the number of filmed matches includes them |
+| Some timelines left out | how many, and the possible reasons; the number of filmed matches includes them, on the page and on the card. The columns don't, and their words for a screen reader say how many of the filmed matches are drawn |
 | No whole match among those that count | why they aren't whole, and nothing about who won them |
 
 ## When a gap is clear
@@ -121,6 +121,7 @@ Files without a path are in `frontend/src/charts/`.
 | `frontend/src/DamageStatsPage.tsx`, `frontend/src/hooks/useDamageStats.ts` | the page, and loading its data |
 
 The random draws take a moment, so `useDamageStats` works the stats out once per load.
-The card needs only the columns and calls `sessionMatches`, which draws nothing at
-random. `DamageStatsPage.test.tsx` fails if the page uses a word that says who or what
+The card needs only the columns and the number of filmed matches. It calls
+`sessionMatches` and `filmedCount`, which draw nothing at random.
+`DamageStatsPage.test.tsx` fails if the page uses a word that says who or what
 caused damage.
