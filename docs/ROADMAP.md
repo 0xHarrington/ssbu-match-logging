@@ -11,15 +11,12 @@ something is finished, delete it here and describe it in the document it belongs
    ([PERCENTS.md](PERCENTS.md)).
 2. **A second recorded night**, scored before anything is tuned on it. Every accuracy
    figure in [CAPTURE.md](CAPTURE.md) and [PERCENTS.md](PERCENTS.md) comes from one.
-3. **Stats across matches from the percent timelines**: knockout percents, damage per
-   stock, first hit, lead changes, comebacks. About one in six knockout percents is
-   probably low, so the page has to say so.
-4. **An automatic copy of the match log somewhere other than Fly.** Today it's a manual
+3. **An automatic copy of the match log somewhere other than Fly.** Today it's a manual
    download.
-5. **Colours from CSS variables.** The pages hold about 340 hex colours that
+4. **Colours from CSS variables.** The pages hold about 340 hex colours that
    `index.css` already has names for. Players with other names, and any theme switch,
    need this first.
-6. **The older pages on the typed API client** (`frontend/src/lib/api.ts`). Eleven
+5. **The older pages on the typed API client** (`frontend/src/lib/api.ts`). Eleven
    files still call `fetch` with their own types, and five have their own date
    formatting.
 

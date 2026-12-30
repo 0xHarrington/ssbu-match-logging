@@ -2,7 +2,8 @@
 
 While `/capture` runs, the browser reads both damage meters ten times a second and
 stores one percent timeline per match. No model is involved. A match logged from its
-capture card can then be opened as a damage chart.
+capture card can then be opened as a damage chart, and a session's filmed matches are
+added up on a page of [damage stats](DAMAGE-STATS.md).
 
 ## Reading the meters
 
@@ -81,14 +82,17 @@ and disagree. It never fills in a blank field or changes what gets logged.
   window there is no chart.
 - **Sides.** When no names were read, Matt's side is the page's switch, and the chart
   says it was assumed. Swapping the two fighters on the card flips it.
-- **Routes.** `GET /api/percents/linked` lists the matches that have a chart, and
-  `GET /api/matches/<id>/percents` serves one.
+- **Routes.** `GET /api/percents/linked` lists the matches that have a chart,
+  `GET /api/matches/<id>/percents` serves one timeline, and
+  `GET /api/sessions/<id>/percents` serves all of a session's in the order the matches
+  were logged. Matches without a timeline are left out, so that list can be empty.
 
 The chart draws one stepped line per player, with an ✕ at the last percent read
 before each lost stock. Pointing at the plot, or tapping it, puts the time over the
 cursor and shows both players' percent and stocks in panels underneath. With no
 cursor the panels show how the match ended. `frontend/src/charts/damage.ts` decides
-what may be claimed, `damageLayout.ts` does the geometry, and `Damage*.tsx` draw.
+what may be claimed, `damageLayout.ts` does the geometry, and `DamageChart.tsx`,
+`DamagePlot.tsx` and `DamagePanels.tsx` draw.
 
 An ✕ is called the last percent read, never the percent a stock was lost at,
 because the two can differ.
