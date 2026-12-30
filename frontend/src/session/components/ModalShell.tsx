@@ -87,11 +87,17 @@ export default function ModalShell({
               border: '1px solid var(--line)',
               color: 'var(--gray)',
               cursor: 'pointer',
-              fontSize: 15,
               flex: '0 0 auto',
+              // index.css pads every button, which leaves no room in one this small.
+              padding: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
-            ✕
+            <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden>
+              <path d="M2 2l10 10M12 2L2 12" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" />
+            </svg>
           </button>
         </div>
         <div style={{ flex: bodyScroll ? 1 : '0 0 auto', overflowY: bodyScroll ? 'auto' : 'visible', minHeight: 0 }}>
