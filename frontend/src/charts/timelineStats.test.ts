@@ -191,6 +191,49 @@ describe('a clear gap between the players', () => {
   });
 });
 
+/** Shayne leads first. Matt is down to a last stock at 25 s and wins from there. */
+const comeback = (i: number): MadeUpMatch => mattWins(i, {
+  stocksLeft: 1,
+  Matt: { lastSeenAt: 124, stocks: [{ reads: [[5, 60]], lostAt: 12 }, { reads: [[20, 60]], lostAt: 25 }, { reads: [[115, 10]] }] },
+});
+
+/** Shayne leads first. Matt goes ahead at 100 s and wins with two stocks left. */
+const leadChange = (i: number): MadeUpMatch => mattWins(i, {
+  Matt: { lastSeenAt: 124, stocks: [{ reads: [[5, 60]], lostAt: 12 }, { reads: [[115, 10]] }] },
+});
+
+describe('a clear share of the matches', () => {
+  /** 26 matches, `n` of them made one way and the rest the other. */
+  const night = (n: number, make: (i: number) => MadeUpMatch, rest: (i: number) => MadeUpMatch) =>
+    statsOf(many(26, (i) => (i < n ? make(i) : rest(i))));
+  const shayneWins = (i: number) => swapped(mattWins(i));
+
+  it('holds with any one match left out, for the shares of the two players', () => {
+    // The player who leads first takes first damage second. 18 of 26 is past
+    // even, but 17 of 25 isn't, and neither is 8 of 25 on the other side.
+    const byOne = night(18, mattWins, shayneWins);
+    expect(byOne.firstLead).toMatchObject({ mattShare: { count: 18, of: 26, lo: 50, clear: false } });
+    expect(byOne.firstDamage).toMatchObject({ mattShare: { count: 8, of: 26, hi: 50, clear: false } });
+    expect(byOne.facts.clearPlayerGaps).not.toContain('firstLead');
+    expect(byOne.facts.clearPlayerGaps).not.toContain('firstDamage');
+
+    const byTwo = night(19, mattWins, shayneWins);
+    expect(byTwo.firstLead).toMatchObject({ mattShare: { count: 19, of: 26, clear: true } });
+    expect(byTwo.firstDamage).toMatchObject({ mattShare: { count: 7, of: 26, clear: true } });
+  });
+
+  it('holds with any one match left out, for the counts against coin-flip stocks', () => {
+    // 13 of 26 is short of 68.75%, but 13 of 25 isn't. 11 of 26 is past 25% and
+    // 10 of 25 isn't. 9 of 26 is past 18.75% and 8 of 25 isn't.
+    expect(night(13, comeback, mattWins).firstLead).toMatchObject({ leaderWon: { count: 13, of: 26, clear: false } });
+    expect(night(14, comeback, mattWins).firstLead).toMatchObject({ leaderWon: { count: 12, of: 26, clear: true } });
+    expect(night(11, leadChange, mattWins).leadChanges).toMatchObject({ changed: { count: 11, of: 26, clear: false } });
+    expect(night(12, leadChange, mattWins).leadChanges).toMatchObject({ changed: { count: 12, of: 26, clear: true } });
+    expect(night(9, comeback, mattWins).comebacks).toMatchObject({ won: { count: 9, of: 26, clear: false } });
+    expect(night(10, comeback, mattWins).comebacks).toMatchObject({ won: { count: 10, of: 26, clear: true } });
+  });
+});
+
 describe('counts against coin-flip stocks', () => {
   it('give the whole matches times the chance, to the nearest match', () => {
     const { firstLead, leadChanges, comebacks } = statsOf(many(26, (i) => mattWins(i)));
@@ -208,11 +251,6 @@ describe('counts against coin-flip stocks', () => {
   });
 
   it('count a comeback for either player', () => {
-    // Matt is down to a last stock at 25 s and wins from there.
-    const comeback = (i: number): MadeUpMatch => mattWins(i, {
-      stocksLeft: 1,
-      Matt: { lastSeenAt: 124, stocks: [{ reads: [[5, 60]], lostAt: 12 }, { reads: [[20, 60]], lostAt: 25 }, { reads: [[115, 10]] }] },
-    });
     const night = many(25, (i) => (i < 3 ? comeback(i) : i < 5 ? swapped(comeback(i)) : mattWins(i)));
     expect(statsOf(night).comebacks).toMatchObject({ matches: 25, won: { count: 5 } });
   });

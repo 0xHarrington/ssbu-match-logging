@@ -3,8 +3,9 @@
 //
 // A last read is the last percent seen before a stock was lost, which can be a
 // hit short. The reads never show what caused any damage. A stat shows only from
-// a minimum number of lost stocks or matches, and a gap is called clear only by
-// `judge` or, for a count of matches, by its 95% range.
+// a minimum number of lost stocks or matches. A gap is called clear only when it
+// holds with any one match left out: `judge` decides that for a gap between two
+// numbers, and `isClearShare` for a count of matches.
 import type { LinkedPercents, Match, Player } from '../types';
 import { byPlayer, leftOutBecause, PLAYERS, readMatch, type LostStock, type MatchReads } from './matchReads';
 import { hasEnough, MIN_GAMES } from './minGames';
@@ -173,7 +174,7 @@ export interface Count {
   /** The share chance alone would give, and that many matches of `of`. */
   readonly chancePercent: number;
   readonly chanceCount: number;
-  /** The whole range misses `chancePercent`. */
+  /** By `isClearShare`. */
   readonly clear: boolean;
 }
 
@@ -183,6 +184,18 @@ const FIRST_LEADER_WINS = 11 / 16;
 const LEAD_CHANGES = 1 / 4;
 const COMEBACK = 3 / 16;
 const EVEN = 1 / 2;
+
+function missesChance(count: number, of: number, chancePercent: number): boolean {
+  const { lo, hi } = rateOf(count, of);
+  return lo > chancePercent || hi < chancePercent;
+}
+
+/** Whether the share's whole range misses what chance would give, with every
+ *  match in and with any one left out, whether it counted or not. */
+const isClearShare = (count: number, of: number, chancePercent: number): boolean =>
+  missesChance(count, of, chancePercent) &&
+  (count === 0 || missesChance(count - 1, of - 1, chancePercent)) &&
+  (count === of || missesChance(count, of - 1, chancePercent));
 
 function countOf(count: number, of: number, chance: number): Count {
   const { lo, hi } = rateOf(count, of);
@@ -194,7 +207,7 @@ function countOf(count: number, of: number, chance: number): Count {
     hi: inUnits(10 * hi),
     chancePercent,
     chanceCount: Math.round(of * chance),
-    clear: lo > chancePercent || hi < chancePercent,
+    clear: isClearShare(count, of, chancePercent),
   };
 }
 
