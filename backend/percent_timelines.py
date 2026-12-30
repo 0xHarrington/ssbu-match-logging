@@ -201,7 +201,7 @@ class PercentStore:
     def for_match(
         self, capture_session_id: str, match_number: int
     ) -> dict[str, Any] | None:
-        """The timeline for a match numbered by StageTracker, if one arrived."""
+        """The timeline for a match numbered by MatchTracker, if one arrived."""
         for name in reversed(self._names()):
             if not name.endswith(f"_{capture_session_id}.json"):
                 continue

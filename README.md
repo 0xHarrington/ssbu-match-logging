@@ -90,9 +90,10 @@ backend/venv/bin/pip install -r backend/requirements-dev.txt
 
 `dev.sh` installs the frontend's packages the first time, then starts the API on
 http://127.0.0.1:5000 and the site on http://localhost:5173. It uses `nvm` when
-there is one. The app creates an empty `backend/game_results.csv` on first run.
-Without a login configured, every request counts as Matt; `DEV_USER=shayne`
-switches sides.
+there is one. If the API can't import numpy, `backend/venv` was made with another
+Python or for another kind of chip: delete it and make it again. The app creates an
+empty `backend/game_results.csv` on first run. Without a login configured, every
+request counts as Matt; `DEV_USER=shayne` switches sides.
 
 To start them separately, run the API from `backend/`, because it looks for its
 files there:
@@ -108,9 +109,9 @@ loads that file for you.
 ## Tests
 
 ```bash
-cd backend && venv/bin/python -m pytest tests -q
-cd backend && venv/bin/ruff check *.py tests/ && venv/bin/black --check *.py tests/
-cd frontend && npm test && npm run lint && npm run build
+(cd backend && venv/bin/python -m pytest tests -q)
+(cd backend && venv/bin/ruff check *.py tests/ && venv/bin/black --check *.py tests/)
+(cd frontend && npm test && npm run lint && npm run build)
 ```
 
 CI runs all of these on every push to `main` and every pull request. It also

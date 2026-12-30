@@ -44,7 +44,9 @@ Until then, a second pair of players gets an app of their own
 
 | What | Where |
 |---|---|
-| Packages with known advisories, checked 2026-12-30: flask, anyio, certifi, idna and react-router have newer versions with fixes; pillow has one with no fix listed | `backend/requirements.txt`, `frontend/package-lock.json` |
+| Backend packages with known advisories, checked 2026-12-30: flask, anyio, certifi and idna have fixed versions; pillow has one with no fix listed | `backend/requirements.txt` |
+| react-router: `npm audit fix` clears two advisories, and four more are fixed only in version 7. They need a link built from someone else's text, server rendering, or a visitor slowing down their own tab, and the app does none of the first two | `frontend/package-lock.json` |
+| `npm audit` counts 19 more packages, two of them critical. All are build and test tools that never reach the site | `frontend/package-lock.json` |
 | Assigning a session id into an empty column warns that a later pandas will refuse it | `game_data.py` |
 | Player names appear in API responses in three styles (`shayne_wins`, `shayne`, `Shayne`), while the pages think in home and away. Bugs about whose side is shown come from that seam, so convert a page completely or not at all | API and pages |
 | Streaks are worked out separately in several places | `game_data.py`, `routes_players.py`, `routes_sessions.py` |
@@ -61,7 +63,6 @@ Until then, a second pair of players gets an app of their own
 | A chart library | plain SVG does all of it, and textured fills made line charts harder to read |
 | Several gunicorn workers, or a managed database | the CSV's lock is inside the process, and SQLite comes first |
 | Vercel, Railway or Cloudflare instead of Fly | more vendors and cross-origin requests, or a rewrite in JavaScript, for no gain at this size |
-| react-router 7 | a migration; the one advisory version 6 can't fix needs a redirect to an address someone else supplies, and the app only goes to its own pages |
 | mypy on the backend | noisy on code this heavy in pandas |
 | Dates in the viewer's own timezone | both players are in one place |
 

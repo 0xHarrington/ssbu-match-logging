@@ -72,7 +72,7 @@ Set a secret with `fly secrets set NAME='value'`. That restarts the machine.
 | `vision/colour/` | colour-corrected copies, about the newest 2,000 |
 | `vision/percents/` | percent timelines, the newest 5,000 |
 | `vision/match_links.json` | which timeline belongs to which match |
-| `vision/log.jsonl` | every read, and every confirm, edit and discard |
+| `vision/log.jsonl` | every read, and every confirm (with what the card said and what was logged) and discard |
 
 On each boot the app copies the match log to `backups/`, then fills in any missing
 `match_id`, `timestamp` or `session_id`.
@@ -81,10 +81,11 @@ On each boot the app copies the match log to `backups/`, then fills in any missi
 
 Fly takes a snapshot of the volume every day and keeps it for 14 days. Together with
 `backups/` that covers a bad edit or a bad deploy, but both live at Fly. Pull a copy
-down now and then:
+down now and then, under a name with the date in it, because `sftp get` won't replace
+a file that's already there:
 
 ```bash
-fly ssh sftp get /data/game_results.csv
+fly ssh sftp get /data/game_results.csv "game_results-$(date +%F).csv"
 ```
 
 ## Day to day
@@ -96,8 +97,9 @@ fly ssh sftp get /data/game_results.csv
 | A shell on the machine | `fly ssh console` |
 
 The machine stops when nobody is using the site, and the first request after that
-takes a few seconds. To keep it awake, set `min_machines_running = 1` in `fly.toml`.
-That costs a few dollars a month.
+takes a few seconds. `fly ssh` needs it running, so open the site first. To keep it
+awake, set `min_machines_running = 1` in `fly.toml`. That costs a few dollars a
+month.
 
 ## Check a production build locally
 
@@ -116,6 +118,9 @@ Open http://127.0.0.1:8090 and log in as `matt` with `test`. Afterwards delete
 
 For a second pair of players, or to start over. Each app has its own volume, so
 nothing is shared. The players are still called Matt and Shayne on every page.
+
+Work in a separate clone. `fly launch` writes the new app's name into `fly.toml`, and
+every later `fly` command in that folder goes to the app named there.
 
 ```bash
 fly auth login

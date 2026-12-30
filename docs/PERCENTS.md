@@ -35,8 +35,10 @@ flowchart LR
   the winner's stays for about four seconds. If both go within a second, both lost a
   stock.
 - **Not watching isn't blank.** Only meters seen to be blank can end a match. After a
-  hidden page, a moved phone or a blocked TV, the match carries on, marked
-  `interrupted`, with its stock count left open.
+  hidden page, a moved phone or a blocked TV, the match carries on if the reads come
+  back within 20 seconds, marked `interrupted`, with its stock count left open. After a
+  longer gap it is closed with its end unseen, and what follows is a new timeline that
+  joined late.
 
 A timeline carries three flags that limit what may be said about it.
 

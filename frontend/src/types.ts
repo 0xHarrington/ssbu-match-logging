@@ -66,7 +66,7 @@ export interface SessionStats {
   matchup_stats: SessionMatchupStat[];
 }
 
-/** /matchup_stats — all-time head-to-head for one char-vs-char pairing.
+/** /api/matchup_stats — all-time head-to-head for one char-vs-char pairing.
  *  `recent_n` is populated only when the recent_n query param is passed. */
 export interface MatchupStats {
   total_games: number;

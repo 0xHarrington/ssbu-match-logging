@@ -44,7 +44,9 @@ flowchart LR
   row without gameplay.
 - **Stage.** Local code compares the scenery's colours with labelled thumbnails in
   `stage_refs.npz`. Battlefield and Small Battlefield share their scenery, so the
-  model is asked where the platforms are. A stage with no thumbnails is left blank.
+  model is asked where the platforms are. When this doesn't settle it, as on a stage
+  with no thumbnails, the card takes the stage picked on the stage-select screen, or
+  stays blank if that wasn't seen.
 - **Stocks.** The three stock icons are the same picture within a match. A frame
   where all three places look alike teaches the reader that icon and its exact spot.
   Nobody plays on with zero stocks, so zero is believed only in the last frame.
@@ -81,9 +83,10 @@ The 40th was a game thrown after 14 seconds, and it was skipped. The stage is se
 play stops, 20 at worst. The blank is a match where both players fell in the last
 exchange.
 
-Each match was kept out of the stage thumbnails while it was scored. The results
-held with the picture made darker, brighter, warmer and less vivid, and stock counts
-held with corners up to 7 px off.
+Each match was kept out of the stage thumbnails while it was scored. Every stage,
+winner and stock count stayed right with the picture made darker, brighter and warmer.
+With corners up to 7 px off no stock count was wrong, and at most two more were left
+unsure.
 
 ## Limits
 

@@ -19,7 +19,7 @@
   /* Depth ramp: surfaces darker than --bg0 */
   --deep0: #161312;   /* app canvas */
   --deep1: #0f0d0c;   /* sidebar */
-  --deep2: #0c0a09;   /* phone bezel / deepest wells */
+  --deep2: #0c0a09;   /* deepest wells */
   --panel: #1b1817;   /* tiles / screen bg */
   --card: #221f1e;    /* card surface */
   --line: #3c3836;    /* border */
