@@ -45,7 +45,10 @@ export function DamageStatsCard({ sessionId, matches: log }: { sessionId: string
           <path d="M6 3l6 6-6 6" fill="none" stroke={INK.strong} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </span>
-      <MatchColumns matches={matches} order={[home, away]} plot={phone ? 64 : 84} axis={false} />
+      {/* Hidden, or its description would be read out as part of the link's name. */}
+      <div aria-hidden>
+        <MatchColumns matches={matches} order={[home, away]} plot={phone ? 64 : 84} axis={false} />
+      </div>
     </Link>
   );
 }

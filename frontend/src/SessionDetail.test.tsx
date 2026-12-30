@@ -79,6 +79,17 @@ describe('the way in to the damage stats', () => {
     await close();
   });
 
+  it('is read out as its title and count, without the drawing', async () => {
+    serve();
+    const { page, close } = await open();
+    await vi.waitFor(() => expect(wayIn(page)).not.toBeNull());
+    const readOut = wayIn(page)?.cloneNode(true) as HTMLElement;
+    readOut.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
+    expect(readOut.textContent).toBe('Damage stats1 filmed match');
+    expect(readOut.querySelectorAll('svg, [aria-label], [title], [role]')).toHaveLength(0);
+    await close();
+  });
+
   it('is not there without a timeline, and none are asked for', async () => {
     const asked = serve({ '/api/percents/linked': { success: true, matchIds: ['of another session'] } });
     const { page, close } = await open();
