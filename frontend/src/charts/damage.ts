@@ -1,7 +1,7 @@
 // What one match's percent timeline shows, and how much of it may be claimed.
 // See capture/percentTimeline.ts for what the timeline and its flags mean.
 import { formatClock } from '../capture/replay';
-import { STOCKS_PER_PLAYER, summarise } from '../capture/percentTimeline';
+import { STOCKS_PER_PLAYER, summarise, type MatchPercents } from '../capture/percentTimeline';
 import { parseStocks } from '../session/format';
 import type { LinkedPercents, Match, Player } from '../types';
 import { pct } from './theme';
@@ -63,6 +63,15 @@ function stocksOf(steps: readonly DamagePoint[], falls: readonly DamagePoint[], 
   });
 }
 
+export type UncountedWhy = 'joinedLate' | 'interrupted';
+
+/** Why a stock lost before or between the reads may have gone unseen. Empty when
+ *  none can have. */
+export const uncountedBecause = ({ joinedLate, interrupted }: MatchPercents): UncountedWhy[] => [
+  ...(joinedLate ? (['joinedLate'] as const) : []),
+  ...(interrupted ? (['interrupted'] as const) : []),
+];
+
 export function damageStory({ timeline, mattSide }: LinkedPercents): DamageStory {
   const { winner, stocksLost, stocksLeft } = summarise(timeline);
   const matt = mattSide === 'left' ? 0 : 1;
@@ -99,7 +108,7 @@ export function damageStory({ timeline, mattSide }: LinkedPercents): DamageStory
     endSeen: timeline.endSeen,
     winner: winner === null ? null : winner === matt ? 'Matt' : 'Shayne',
     stocksLeft,
-    stocksCounted: !timeline.joinedLate && !timeline.interrupted,
+    stocksCounted: uncountedBecause(timeline).length === 0,
   };
 }
 
@@ -141,7 +150,8 @@ export const stocksText = (n: number) => `${n} stock${n === 1 ? '' : 's'}`;
 
 type Logged = Pick<Match, 'winner' | 'stocks_remaining'>;
 
-function contradiction({ winner, stocksLeft }: DamageStory, logged: Logged): string | null {
+/** What to say when the percents and the log disagree on a match, or null. */
+export function contradiction({ winner, stocksLeft }: DamageStory, logged: Logged): string | null {
   if (winner === null || (logged.winner !== 'Matt' && logged.winner !== 'Shayne')) return null;
   const loggedLeft = parseStocks(logged.stocks_remaining);
   const sameStocks = stocksLeft === null || loggedLeft === null || stocksLeft === loggedLeft;

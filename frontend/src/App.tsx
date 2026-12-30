@@ -15,6 +15,7 @@ const SessionTearsheet = lazy(() => import('./SessionTearsheet'));
 const PlayerTearsheet = lazy(() => import('./PlayerTearsheet'));
 const SessionHistory = lazy(() => import('./SessionHistory'));
 const SessionDetail = lazy(() => import('./SessionDetail'));
+const DamageStatsPage = lazy(() => import('./DamageStatsPage'));
 const SessionComparison = lazy(() => import('./SessionComparison'));
 const CapturePage = lazy(() => import('./CapturePage'));
 
@@ -91,6 +92,8 @@ function PageTitle() {
       title = `${character} - Smash Match Logger`;
     } else if (path === '/sessions') {
       title = 'Sessions - Smash Match Logger';
+    } else if (/^\/sessions\/[^/]+\/damage\/?$/.test(path)) {
+      title = 'Damage Stats - Smash Match Logger';
     } else if (path.startsWith('/sessions/')) {
       title = 'Session Details - Smash Match Logger';
     } else if (path === '/capture') {
@@ -118,6 +121,7 @@ function App() {
             <Route path="/sessions" element={<SessionHistory />} />
             <Route path="/sessions/compare" element={<SessionComparison />} />
             <Route path="/sessions/:session_id" element={<SessionDetail />} />
+            <Route path="/sessions/:session_id/damage" element={<DamageStatsPage />} />
             <Route path="/session-tearsheet" element={<SessionTearsheet />} />
             <Route path="/player-tearsheet" element={<PlayerTearsheet />} />
             <Route path="/capture" element={<CapturePage />} />

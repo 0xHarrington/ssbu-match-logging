@@ -142,8 +142,9 @@ const OVER_AFTER_SEC = 5;
 const CLEAN_END_SEC = 10;
 /** The next match never starts sooner than about 25 s after the last. */
 const RESUME_WITHIN_SEC = 20;
-/** The winner's meter normally outlives the loser's by about four seconds. */
-const OUTLIVES_SEC = 1;
+/** The winner's meter normally outlives the loser's by about four seconds. Two
+ *  stocks lost no further apart than this were lost at the same moment. */
+export const OUTLIVES_SEC = 1;
 
 const NEW_SIDE: SideWatch = {
   points: [],

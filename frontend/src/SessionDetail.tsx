@@ -10,6 +10,7 @@ import ChartButton from './session/components/ChartButton';
 import DamageModal from './session/components/DamageModal';
 import { SplitBar } from './session/components/bars';
 import { clockTime, sessionDisplayName, formatDuration, matchTime, parseStocks, stocksLabel } from './session/format';
+import { DamageStatsCard } from './charts/DamageStatsCard';
 import { NightStory, type StoryGame } from './charts/Leads';
 import { TugOfWar } from './charts/TugOfWar';
 import { hasEnough } from './charts/minGames';
@@ -267,6 +268,9 @@ function SessionDetail() {
           <NightStory games={story} />
         </Card>
       )}
+
+      {/* Only for a session with timelines */}
+      {session_id && anyLinked && <DamageStatsCard sessionId={session_id} matches={matches} />}
 
       {/* Character matchups */}
       {stats.matchup_stats && stats.matchup_stats.length > 0 && (

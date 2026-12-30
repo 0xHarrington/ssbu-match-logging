@@ -94,6 +94,17 @@ class Phone:
         res = self.client.get(f"/api/matches/{match_id}/percents")
         return res.status_code, res.get_json()
 
+    def read_session(self, session_id: str) -> list[dict[str, Any]]:
+        res = self.client.get(f"/api/sessions/{session_id}/percents")
+        body = res.get_json()
+        assert res.status_code == 200
+        assert body.keys() == {"success", "percents"} and body["success"]
+        return body["percents"]
+
+    def session_of(self, match_id: str) -> str:
+        rows = self.rows()
+        return rows[rows["match_id"] == match_id]["session_id"].item()
+
     def linked(self) -> list[str]:
         body = self.client.get("/api/percents/linked").get_json()
         assert body.keys() == {"success", "matchIds"} and body["success"]
@@ -328,11 +339,77 @@ def test_an_unknown_or_hostile_id_finds_nothing(phone: Phone, match_id: str) -> 
     assert res.status_code == 404
 
 
+# --- a whole session at once ------------------------------------------------
+
+
+def test_a_session_gives_each_timeline_as_its_own_match_does(phone: Phone) -> None:
+    first = phone.confirm_id(matchNumber=4, mattSide="left")
+    second = phone.confirm_id(matchNumber=5, mattSide="right", queued_at=145.0)
+    # The later match's timeline arrives first.
+    phone.send_timeline(matchNumber=5, startedAt=70.0, endedAt=130.0)
+    phone.send_timeline(matchNumber=4)
+    percents = phone.read_session(phone.session_of(first))
+    assert [item["matchId"] for item in percents] == [first, second]
+    assert percents == [phone.read(m)[1]["percents"] for m in (first, second)]
+
+
+def test_a_session_leaves_out_matches_without_a_timeline(phone: Phone) -> None:
+    here = phone.confirm_id(matchNumber=4)
+    phone.confirm_id(matchNumber=5)
+    phone.confirm_id(captureSessionId=None)
+    phone.send_timeline(matchNumber=4)
+    percents = phone.read_session(phone.session_of(here))
+    assert [item["matchId"] for item in percents] == [here]
+
+
+def test_a_session_gives_only_its_own_matches(phone: Phone) -> None:
+    tonight = phone.confirm_id()
+    phone.send_timeline()
+    links = phone.links()
+    phone.links_file.write_text(
+        json.dumps({**links, "seedmatch0001": links[tonight], "gone": links[tonight]})
+    )
+    sessions = [phone.session_of(m) for m in (tonight, "seedmatch0001")]
+    found = [[p["matchId"] for p in phone.read_session(s)] for s in sessions]
+    assert found == [[tonight], ["seedmatch0001"]]
+
+
+def test_a_session_with_a_damaged_timeline_keeps_the_others(
+    phone: Phone, appmod: ModuleType
+) -> None:
+    broken = phone.confirm_id(matchNumber=4)
+    fine = phone.confirm_id(matchNumber=5, queued_at=145.0)
+    phone.send_timeline(matchNumber=4)
+    phone.send_timeline(matchNumber=5, startedAt=70.0, endedAt=130.0)
+    folder = Path(appmod.percent_store.folder)
+    (folder / f"000000000010_{SESSION}.json").write_text("{")
+    percents = phone.read_session(phone.session_of(broken))
+    assert [item["matchId"] for item in percents] == [fine]
+
+
+@pytest.mark.parametrize(
+    "session_id",
+    ["2025-12-11-21", "1999-01-01-00", "current", "%2e%2e", "' OR 1=1 --"],
+)
+def test_a_session_with_no_timelines_is_an_empty_list(
+    phone: Phone, session_id: str
+) -> None:
+    phone.confirm()
+    phone.send_timeline()
+    assert phone.read_session(session_id) == []
+
+
 def test_the_reads_need_the_same_login_as_their_neighbours(
     phone: Phone, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SITE_PASSWORD", "secret")
-    for url in ("/api/matches/x/percents", "/api/percents/linked", "/api/matches"):
+    urls = (
+        "/api/matches/x/percents",
+        "/api/sessions/x/percents",
+        "/api/percents/linked",
+        "/api/matches",
+    )
+    for url in urls:
         assert phone.client.get(url).status_code == 401
     ok = phone.client.get("/api/percents/linked", auth=("matt", "secret"))
     assert ok.status_code == 200

@@ -11,15 +11,12 @@ something is finished, delete it here and describe it in the document it belongs
    ([PERCENTS.md](PERCENTS.md)).
 2. **A second recorded night**, scored before anything is tuned on it. Every accuracy
    figure in [CAPTURE.md](CAPTURE.md) and [PERCENTS.md](PERCENTS.md) comes from one.
-3. **Stats across matches from the percent timelines**: knockout percents, damage per
-   stock, first hit, lead changes, comebacks. About one in six knockout percents is
-   probably low, so the page has to say so.
-4. **An automatic copy of the match log somewhere other than Fly.** Today it's a manual
+3. **An automatic copy of the match log somewhere other than Fly.** Today it's a manual
    download.
-5. **Colours from CSS variables.** The pages hold about 340 hex colours that
+4. **Colours from CSS variables.** The pages hold about 340 hex colours that
    `index.css` already has names for. Players with other names, and any theme switch,
    need this first.
-6. **The older pages on the typed API client** (`frontend/src/lib/api.ts`). Eleven
+5. **The older pages on the typed API client** (`frontend/src/lib/api.ts`). Eleven
    files still call `fetch` with their own types, and five have their own date
    formatting.
 
@@ -63,6 +60,8 @@ Until then, a second pair of players gets an app of their own
 | Vercel, Railway or Cloudflare instead of Fly | more vendors and cross-origin requests, or a rewrite in JavaScript, for no gain at this size |
 | mypy on the backend | noisy on code this heavy in pandas |
 | Dates in the viewer's own timezone | both players are in one place |
+| Damage strings (runs of hits close together) | the answer depends on the gap allowed between hits. On December 23, going from 1 s to 3 s takes the typical biggest string of a match from 34 to 54 points on Shayne's meter and from 32 to 55 on Matt's, so which meter has the bigger one flips. The times of rises in mid-stock have never been checked against the picture, and the meters can't show whether the player being hit could have escaped |
+| Damage per stock won | the gap between the players is the win record again: on December 23 each player's figure is about 113 to 115 in matches won and 180 to 184 in matches lost |
 
 An audit also checked these and found them safe: the fallback to `index.html` can't
 serve files outside the build, and passwords are compared in constant time.

@@ -7,6 +7,9 @@ import type { Player } from '../types';
  *  Matt's green for red-green colour blindness. */
 export const PLAYER_FILL: Record<Player, string> = { Matt: '#b8bb26', Shayne: '#d65d0e' };
 
+/** Neither player ahead. */
+export const LEVEL_FILL = '#665c54';
+
 export const INK = {
   strong: '#ebdbb2',
   text: '#a89984',

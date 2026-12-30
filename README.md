@@ -46,6 +46,7 @@ flowchart TB
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Fly.io: first deploy, routine deploys, rollback, backups, logins |
 | [docs/CAPTURE.md](docs/CAPTURE.md) | How `/capture` turns a filmed TV into a confirm card, and how to score it |
 | [docs/PERCENTS.md](docs/PERCENTS.md) | The damage meter reader, what it gets wrong, and the damage chart |
+| [docs/DAMAGE-STATS.md](docs/DAMAGE-STATS.md) | The damage stats of a session: what each one counts, and when a gap is clear |
 | [docs/CHARTS.md](docs/CHARTS.md) | Rules every chart follows |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | What's next, known debt, and what was decided against |
 
@@ -67,6 +68,10 @@ flowchart TB
 - **Damage chart**: a match logged from a capture card gets a chart button on its
   row. It shows both players' percent through the match, with an ✕ at the last
   percent read before each lost stock.
+- **Damage stats** (`/sessions/<id>/damage`): one session's filmed matches added
+  up, from a card on that session's page. It shows the last percent read before a
+  lost stock, how long stocks lasted, who led and for how long, lead changes and
+  comebacks. Each stat needs 20 lost stocks from each player or 25 matches.
 - **Statistics** (`/stats`), **characters** (`/characters`), **player pages**
   (`/users/<name>`) and **sessions** (`/sessions`): win rates over time, matchup
   grid, how games end, tilt and fatigue, day and hour, stage edge, a session
@@ -148,7 +153,7 @@ frontend/
   src/capture/          TV corners, straightening, percent reader
   src/charts/           every chart
   src/components/       app shell, shared page parts, pickers, match editor
-  src/hooks/            live session data, window sizes, linked timelines
+  src/hooks/            live session data, window sizes, linked timelines, damage stats
   src/lib/              API client, stage pictures
   tools/                read the percents of a recording again and score them
 ```

@@ -47,7 +47,9 @@ vision_service = create_vision_service(
 )
 app.register_blueprint(vision_service.blueprint)
 app.register_blueprint(create_percent_blueprint(percent_store))
-app.register_blueprint(create_link_blueprint(match_links, percent_store))
+app.register_blueprint(
+    create_link_blueprint(match_links, percent_store, data_manager.match_ids)
+)
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(charts_bp)
