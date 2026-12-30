@@ -62,7 +62,7 @@ the median with a 95% range.
 | Every stat under its minimum | the columns, and the number of filmed matches with the minimums; when some are left out, also how many that leaves |
 | Some stats under their minimum | those keep their name and say what they need and what the session has |
 | Some timelines left out | how many, and the possible reasons; the number of filmed matches includes them, on the page and on the card. The columns don't, and their words for a screen reader say how many of the filmed matches are drawn |
-| No whole match among those that count | why they aren't whole, and nothing about who won them |
+| No whole match among those that count, and some stat has enough | why they aren't whole, and nothing about who won them |
 
 ## When a gap is clear
 
@@ -71,7 +71,8 @@ with every match in and with any one match left out:
 
 1. Its 95% range is wholly on one side of zero. The range comes from redrawing the
    session's matches at random 10,000 times, as many as there are, any of them more than
-   once. The random stream is fixed, so a session always gives the same numbers.
+   once. For matchup rows, each matchup's matches are redrawn separately. The random
+   stream is fixed, so a session always gives the same numbers.
 2. The range is further from zero than the reader's misses could push it. For last
    reads, 26 in 144 of the lower side's reads are assumed to be 19.6 points low, where
    that raises its median most. For damage per match, the same misses are spread over
@@ -86,8 +87,8 @@ A clear gap is named under its stat, or under the matchup rows it lies between. 
 means clear for that night. Not clear means the night can't settle it, not that there is
 no difference. When a player has at least two matchup rows, the page says under them
 which gaps are clear, or that none is. If a player's fighters also came in blocks, it
-adds that a gap between two matchups is also a gap between earlier and later in the
-night. With one row there is nothing to compare, and it says neither.
+says above the stats that a gap between two matchups is also a gap between earlier and
+later in the night. With one row there is nothing to compare, and it says neither.
 
 ## What it says about the reader
 
@@ -123,5 +124,6 @@ Files without a path are in `frontend/src/charts/`.
 The random draws take a moment, so `useDamageStats` works the stats out once per load.
 The card needs only the columns and the number of filmed matches. It calls
 `sessionMatches` and `filmedCount`, which draw nothing at random.
-`DamageStatsPage.test.tsx` fails if the page uses a word that says who or what
-caused damage.
+`frontend/src/DamageStatsPage.test.tsx` checks the December 23 page for a short list of
+words that say who or what caused damage, or that a last read is the percent a stock was
+lost at.
