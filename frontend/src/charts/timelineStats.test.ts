@@ -76,9 +76,11 @@ describe('timelines that count for nothing', () => {
     expect(withThem).toEqual(without);
   });
 
-  it('are ignored when their match is not in the log', () => {
-    const { linked } = madeUp(mattWins(0));
-    expect(timelineStats([linked], []).facts).toMatchObject({ logged: 0, filmed: 0, used: 0 });
+  it('are only counted when their match is not in the log', () => {
+    const [known, unknown] = [mattWins(0), mattWins(1)].map(madeUp);
+    expect(timelineStats([unknown.linked], []).facts).toMatchObject({ logged: 0, filmed: 0, used: 0, unmatched: 1 });
+    expect(timelineStats([known.linked, unknown.linked], [known.logged]).facts).toMatchObject({ filmed: 1, used: 1, leftOut: [], unmatched: 1 });
+    expect(statsOf([mattWins(0)], 3).facts.unmatched).toBe(0);
   });
 });
 
@@ -111,6 +113,13 @@ describe('the order of the night', () => {
   it('has blocks only when no fighter came back', () => {
     expect(blocks('Snake', 'Snake', 'Fox')).toEqual(['Snake', 'Fox']);
     expect(blocks('Snake', 'Fox', 'Snake')).toBeNull();
+  });
+
+  it('looks only at the matches that count', () => {
+    // Snake comes back in a match whose reading was interrupted.
+    const back = { ...as(2, 'Snake'), flags: { interrupted: true } };
+    expect(statsOf([as(0, 'Snake'), as(1, 'Fox'), back]).facts.fighterBlocks.Shayne).toEqual(['Snake', 'Fox']);
+    expect(statsOf([as(0, 'Snake'), { ...as(1, 'Fox'), flags: { interrupted: true } }]).facts.fighterBlocks.Shayne).toBeNull();
   });
 
   it('has none to tell of with one fighter', () => {

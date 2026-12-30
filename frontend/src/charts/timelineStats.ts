@@ -13,7 +13,7 @@ import {
   drawValues, inUnits, judge, LARGEST_MISS, lowReadAllowance, lowReadsAmong, median, medianByMatch, quantile, rangeOf, SEED,
   type DrawnValue, type Gap, type RawGap,
 } from './resample';
-import { sessionFacts, type Filmed, type SessionFacts } from './sessionFacts';
+import { sessionFacts, type SessionFacts, type SessionReads } from './sessionFacts';
 import { rateOf } from './stats';
 
 type PerPlayer<T> = Readonly<Record<Player, T>>;
@@ -448,7 +448,7 @@ function clearPlayerGapsIn(stats: StatsByName): PlayerGap[] {
 
 /** The matches with a timeline and a row in the log, in the order they were
  *  played, and what was read in those that count. */
-function readSession(percents: readonly LinkedPercents[], matches: readonly Match[]): { filmed: Filmed[]; used: MatchReads[] } {
+function readSession(percents: readonly LinkedPercents[], matches: readonly Match[]): SessionReads {
   const rows = new Map(matches.map((match) => [match.match_id, match]));
   const filmed = percents
     .flatMap((linked) => {
@@ -459,7 +459,7 @@ function readSession(percents: readonly LinkedPercents[], matches: readonly Matc
   const used = filmed
     .filter(({ linked }) => leftOutBecause(linked).length === 0)
     .map(({ linked, logged }) => readMatch(linked, logged));
-  return { filmed, used };
+  return { logged: matches.length, unmatched: percents.length - filmed.length, filmed, used };
 }
 
 /** `timelineStats(…).matches` on its own, which is quick. */
@@ -470,7 +470,8 @@ export const sessionMatches = (percents: readonly LinkedPercents[], matches: rea
  *  and its rows in the log, in any order. The random draws take a moment, so
  *  call it once for each session loaded and not on every render. */
 export function timelineStats(percents: readonly LinkedPercents[], matches: readonly Match[]): TimelineStats {
-  const { filmed, used } = readSession(percents, matches);
+  const session = readSession(percents, matches);
+  const { used } = session;
   const whole = used.filter((match) => match.whole);
   const stats: StatsByName = {
     lastRead: stockStat(used, LAST_READ),
@@ -484,7 +485,7 @@ export function timelineStats(percents: readonly LinkedPercents[], matches: read
   };
   return {
     ...stats,
-    facts: { ...sessionFacts(matches.length, filmed, used), clearPlayerGaps: clearPlayerGapsIn(stats) },
+    facts: { ...sessionFacts(session), clearPlayerGaps: clearPlayerGapsIn(stats) },
     matches: used.map(summaryOf),
   };
 }

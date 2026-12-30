@@ -1,7 +1,7 @@
 // What a page of session stats says about the session itself: which matches the
 // numbers come from, and what else could explain them. Facts, not sentences.
 import type { LinkedPercents, Match, Player } from '../types';
-import { byPlayer, fightersIn, leftOutBecause, type LeftOutWhy, type MatchReads, type NotWholeWhy } from './matchReads';
+import { byPlayer, leftOutBecause, type LeftOutWhy, type MatchReads, type NotWholeWhy } from './matchReads';
 
 /** A match with a timeline, and its row in the log. */
 export interface Filmed {
@@ -23,6 +23,9 @@ export interface SessionFacts {
   readonly logged: number;
   readonly filmed: number;
   readonly used: number;
+  /** Timelines whose match isn't among the logged games given. They are in no
+   *  other count. */
+  readonly unmatched: number;
   /** The filmed matches that count for nothing. */
   readonly leftOut: ReadonlyArray<{ readonly matchId: string; readonly why: readonly LeftOutWhy[] }>;
   /** The matches that stats about whole matches rest on, and who won them. */
@@ -31,9 +34,10 @@ export interface SessionFacts {
   readonly notWhole: ReadonlyArray<{ readonly matchId: string; readonly why: NotWholeWhy; readonly winner: string }>;
   /** Null when no match counts. */
   readonly mainFighter: Readonly<Record<Player, MainFighter | null>>;
-  /** A player's fighters in the order they were played, when there were several
-   *  and none came back: then a gap between two fighters is also a gap between
-   *  earlier and later in the night. Null otherwise. */
+  /** A player's fighters in the matches that count, in the order they were
+   *  played, when there were several and none came back: then a gap between two
+   *  fighters is also a gap between earlier and later in the night. Null
+   *  otherwise. */
   readonly fighterBlocks: Readonly<Record<Player, readonly string[] | null>>;
 }
 
@@ -50,19 +54,28 @@ function mainFighterOf(used: readonly MatchReads[], player: Player): MainFighter
   return { ...main, of: used.length, mostly: main.matches >= MOSTLY * used.length };
 }
 
-function blocksOf(filmed: readonly Filmed[], player: Player): string[] | null {
-  const names = filmed.map(({ logged }) => fightersIn(logged)[player]);
+function blocksOf(used: readonly MatchReads[], player: Player): string[] | null {
+  const names = used.map(({ fighters }) => fighters[player]);
   const runs = names.filter((name, i) => i === 0 || name !== names[i - 1]);
   return runs.length > 1 && new Set(runs).size === runs.length ? runs : null;
 }
 
-/** `filmed` and `used` in the order the matches were played. */
-export function sessionFacts(logged: number, filmed: readonly Filmed[], used: readonly MatchReads[]): SessionFacts {
+/** The matches of a session with a timeline, and what was read in those that count. */
+export interface SessionReads {
+  readonly logged: number;
+  readonly unmatched: number;
+  /** These two are in the order the matches were played. */
+  readonly filmed: readonly Filmed[];
+  readonly used: readonly MatchReads[];
+}
+
+export function sessionFacts({ logged, unmatched, filmed, used }: SessionReads): SessionFacts {
   const whole = used.filter((match) => match.whole);
   return {
     logged,
     filmed: filmed.length,
     used: used.length,
+    unmatched,
     leftOut: filmed
       .map(({ linked }) => ({ matchId: linked.matchId, why: leftOutBecause(linked) }))
       .filter(({ why }) => why.length > 0),
@@ -74,6 +87,6 @@ export function sessionFacts(logged: number, filmed: readonly Filmed[], used: re
       notWhole ? [{ matchId, why: notWhole, winner }] : [],
     ),
     mainFighter: byPlayer((player) => mainFighterOf(used, player)),
-    fighterBlocks: byPlayer((player) => blocksOf(filmed, player)),
+    fighterBlocks: byPlayer((player) => blocksOf(used, player)),
   };
 }

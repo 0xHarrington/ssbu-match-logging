@@ -182,7 +182,7 @@ export interface MatchReads {
   readonly lead: Lead | null;
 }
 
-export const fightersIn = (logged: Match): Record<Player, string> => ({
+const fightersIn = (logged: Match): Record<Player, string> => ({
   Matt: logged.matt_character,
   Shayne: logged.shayne_character,
 });
