@@ -15,7 +15,7 @@ type Order = readonly [Player, Player];
 /** Which session the page is about. */
 export interface Night {
   readonly sessionId: string;
-  /** "2026-12-23 20:53:41", as the log has it. */
+  /** "2026-12-23 20:53:37", as the log has it. */
   readonly startedOn: string;
 }
 

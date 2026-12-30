@@ -12,4 +12,4 @@ export const matches: Match[] = [
   ...Array.from({ length: 31 }, (_, i): Match => ({ ...read.matches[0], match_id: `unfilmed${i}` })),
   ...read.matches,
 ];
-export const DEC_23 = { sessionId: '2026-12-23-20', startedOn: '2026-12-23 20:53:41' };
+export const DEC_23 = { sessionId: '2026-12-23-20', startedOn: '2026-12-23 20:53:37' };

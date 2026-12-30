@@ -177,6 +177,16 @@ describe('the dots, one for each match', () => {
     }
   });
 
+  it.each(WIDTHS)('run no line of the scale through a label at %i px', (width) => {
+    const { lines, rows, texts } = dotsLayout(whole, damage.onMeter, ORDER, width);
+    for (const x of lines) {
+      for (const { line } of rows) {
+        const drawn: Box = { left: x, right: x + 1, top: line.top, bottom: line.bottom };
+        expect(texts.filter((text) => touches(textBox(text), drawn))).toEqual([]);
+      }
+    }
+  });
+
   it('put both rows on one scale, with a line at each average that says so', () => {
     const { rows, texts, x } = dotsLayout(whole, damage.onMeter, ORDER, 600);
     expect(rows.map(({ player, line }) => [player, line.x])).toEqual([['Matt', x(323)], ['Shayne', x(327.1)]]);

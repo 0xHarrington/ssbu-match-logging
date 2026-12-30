@@ -315,9 +315,9 @@ export function halvesLayout(players: Readonly<Record<Player, StockSpread>>, ord
 export interface DotsLayout {
   readonly height: number;
   readonly x: ScaleLinear<number, number>;
-  /** Where the lines of the scale stand, and how far down they go. */
+  /** Where the lines of the scale stand. Each row has them as tall as the line at
+   *  its average, clear of the labels. */
   readonly lines: readonly number[];
-  readonly foot: number;
   readonly rows: ReadonlyArray<{
     readonly player: Player;
     /** The top of the row. */
@@ -332,7 +332,7 @@ export interface DotsLayout {
 
 /** A row from the top: whose meter and the big number, the word on the line,
  *  then the dots and the end of the line. */
-const DOTS = { header: 34, label: 16, foot: 9, between: 14, axis: 20, gap: 0.8 } as const;
+const DOTS = { header: 34, label: 18, foot: 9, between: 14, axis: 20, gap: 0.8 } as const;
 /** Narrower than this is a phone held upright. */
 const NARROW = 480;
 
@@ -352,7 +352,7 @@ export function dotsLayout(
   matches: readonly MatchSummary[], averages: Readonly<Record<Player, number>>, order: Order, width: number,
 ): DotsLayout {
   const narrow = width < NARROW;
-  const radius = narrow ? 3.6 : 5;
+  const radius = narrow ? 3.6 : 6;
   const values = matches.flatMap(({ damage }) => order.map((player) => damage[player]));
   const domain: [number, number] = [Math.max(0, Math.min(...values) - 15), HUNDRED * Math.ceil(Math.max(1, ...values) / HUNDRED)];
   const x = linear(domain, [radius + 1, width - 14]);
@@ -369,7 +369,6 @@ export function dotsLayout(
     height: foot + DOTS.axis,
     x,
     lines: ticks.map((tick) => x(tick)),
-    foot,
     rows: order.map((player, i) => {
       const base = topOf(i) + rowHeight - DOTS.foot - radius;
       return {
@@ -384,7 +383,7 @@ export function dotsLayout(
       ...order.flatMap((player, i): PlacedText[] => [
         { text: `On ${player}’s meter`, x: 21, y: topOf(i) + 18, size: narrow ? 14 : 15, anchor: 'start', tone: 'strong' },
         { text: one(averages[player]), x: width, y: topOf(i) + 25, size: narrow ? 28 : 32, anchor: 'end', tone: 'strong', slanted: true },
-        within({ text: 'Average', x: x(averages[player]), y: topOf(i) + above - 4, size: 12, anchor: 'middle', tone: 'strong' }, width),
+        within({ text: 'Average', x: x(averages[player]), y: topOf(i) + above - 7, size: 12, anchor: 'middle', tone: 'strong' }, width),
       ]),
       ...clearOnes(ticks.map((tick) => within(axisText(String(tick), x(tick), foot + 16, 'middle'), width))),
     ],
