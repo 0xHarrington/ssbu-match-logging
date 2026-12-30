@@ -57,10 +57,12 @@ the median with a 95% range.
 
 | Session | What it shows |
 |---|---|
-| No timeline that counts | no card on the session's page; the damage page says that no match has a timeline, even if some were left out |
-| Every stat under its minimum | the columns, and one sentence with the number of matches and the minimums |
+| No timeline | no card on the session's page; the damage page says that no match has one |
+| Every timeline left out | no card either; the damage page says how many are left out, the possible reasons, and that none remain |
+| Every stat under its minimum | the columns, and the number of filmed matches with the minimums |
 | Some stats under their minimum | those keep their name and say what they need and what the session has |
-| Some timelines left out | how many, and the possible reasons |
+| Some timelines left out | how many, and the possible reasons; the number of filmed matches includes them |
+| No whole match among those that count | why they aren't whole, and nothing about who won them |
 
 ## When a gap is clear
 
@@ -82,9 +84,10 @@ the page doesn't call them clear or not.
 
 A clear gap is named under its stat, or under the matchup rows it lies between. Clear
 means clear for that night. Not clear means the night can't settle it, not that there is
-no difference. When matchup rows show and a player's fighters came in blocks, the page
+no difference. When a player has at least two matchup rows, the page says under them
+which gaps are clear, or that none is. If a player's fighters also came in blocks, it
 adds that a gap between two matchups is also a gap between earlier and later in the
-night.
+night. With one row there is nothing to compare, and it says neither.
 
 ## What it says about the reader
 
@@ -114,7 +117,7 @@ Files without a path are in `frontend/src/charts/`.
 | `timelineWords.ts` | every sentence on the page |
 | `timelineLayout.ts`, `timelineSpoken.ts` | where everything goes, and each chart in words for a screen reader |
 | `SpreadCard.tsx`, `DamageDots.tsx`, `MatchCards.tsx`, `MatchColumns.tsx` | the charts and their cards |
-| `DamageStatsCard.tsx` | the card on the session's page |
+| `DamageStatsCard.tsx` | the card on the session's page; a screen reader gets its title and count, not its small chart |
 | `frontend/src/DamageStatsPage.tsx`, `frontend/src/hooks/useDamageStats.ts` | the page, and loading its data |
 
 The random draws take a moment, so `useDamageStats` works the stats out once per load.

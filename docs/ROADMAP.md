@@ -60,6 +60,8 @@ Until then, a second pair of players gets an app of their own
 | Vercel, Railway or Cloudflare instead of Fly | more vendors and cross-origin requests, or a rewrite in JavaScript, for no gain at this size |
 | mypy on the backend | noisy on code this heavy in pandas |
 | Dates in the viewer's own timezone | both players are in one place |
+| Damage strings (runs of hits close together) | the answer depends on the gap allowed between hits. On December 23, going from 1 s to 3 s takes Matt's typical biggest string from 34 to 54 points and Shayne's from 32 to 55, so which player leads flips. The times of rises in mid-stock have never been checked against the picture, and the meters can't show whether the player being hit could have escaped |
+| Damage per stock won | the gap between the players is the win record again: on December 23 each player's figure is about 113 to 115 in matches won and 180 to 184 in matches lost |
 
 An audit also checked these and found them safe: the fallback to `index.html` can't
 serve files outside the build, and passwords are compared in constant time.
