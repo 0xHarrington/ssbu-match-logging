@@ -116,7 +116,23 @@ describe('the sentences above the stats', () => {
       "The end of one match wasn't seen, so numbers that need a whole match use the other 12. Matt won 9 of those and Shayne 3. Shayne won the one left out.",
     );
     expect(aboutEnds([...night, ...ends(12, (i) => (i < 2 ? 'Matt' : 'Shayne'))])).toBe(
-      "The end of 12 matches wasn't seen, so numbers that need a whole match use the other 12. Matt won 9 of those and Shayne 3. Shayne won 10 of those left out and Matt two.",
+      "The end of 12 matches wasn't seen, so numbers that need a whole match use the other 12. Matt won 9 of those and Shayne 3. Shayne won 10 of those left out and Matt 2.",
+    );
+  });
+
+  it('put both of two counts in digits when either is 10 or more, and in words otherwise', () => {
+    const night = many(12, (i) => close(i));
+    expect(aboutEnds([...night, ...ends(11, (i) => (i < 2 ? 'Matt' : 'Shayne'))])).toMatch(/ Shayne won nine of those left out and Matt two\.$/);
+    expect(aboutEnds([...night, ...ends(10, () => 'Matt'), close(20, { winner: 'Shayne' })])).toBe(
+      "The end of 10 matches wasn't seen and the percents of 1 match don't match the log, so numbers that need a whole match use the other 12. Matt won 12 of those and Shayne 0. Matt won 10 of those left out and Shayne 1.",
+    );
+  });
+
+  it('say only why when no match is whole', () => {
+    const saidOf = (night: MadeUpMatch[]) => saidIn(statsOf(night))[1];
+    expect(saidOf(ends(12, () => 'Matt'))).toBe("The end of 12 matches wasn't seen.");
+    expect(saidOf([...ends(9, () => 'Matt'), ...many(3, (i) => close(i, { winner: 'Shayne' }))])).toBe(
+      "The end of nine matches wasn't seen and the percents of three matches don't match the log.",
     );
   });
 

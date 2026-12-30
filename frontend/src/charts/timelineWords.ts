@@ -49,6 +49,9 @@ export const one = (value: number): string => value.toFixed(1);
 
 const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const inWords = (n: number): string => NUMBERS[n - 1] ?? String(n);
+/** Counts given side by side: all in digits when any of them has to be. */
+const alike = (counts: readonly number[]): string[] =>
+  counts.map(counts.some((n) => n > NUMBERS.length) ? String : inWords);
 const matchesOf = (n: number, count = String(n)): string => `${count} match${n === 1 ? '' : 'es'}`;
 const capital = (text: string): string => text.replace(/^./, (first) => first.toUpperCase());
 
@@ -102,19 +105,28 @@ function winsLeftOut(notWhole: TimelineStats['facts']['notWhole']): string[] {
   if (wins.length === 0) return [];
   const [first, ...rest] = wins;
   if (first.won === notWhole.length) return [`${first.player} won the ${inWords(first.won)} left out.`];
-  return [`${listed([`${first.player} won ${inWords(first.won)} of those left out`, ...rest.map(({ player, won }) => `${player} ${inWords(won)}`)])}.`];
+  const [most, ...others] = alike(wins.map(({ won }) => won));
+  return [`${listed([`${first.player} won ${most} of those left out`, ...rest.map(({ player }, i) => `${player} ${others[i]}`)])}.`];
 }
 
-/** Who won the matches that numbers about whole matches rest on, and the rest. */
+/** Why some matches aren't whole: "the end of two matches wasn't seen". */
+function whyNotWhole(notWhole: TimelineStats['facts']['notWhole']): string {
+  const reasons = (Object.keys(NOT_WHOLE) as NotWholeWhy[])
+    .map((why) => ({ why, n: notWhole.filter((match) => match.why === why).length }))
+    .filter(({ n }) => n > 0);
+  const counts = alike(reasons.map(({ n }) => n));
+  return capital(listed(reasons.map(({ why, n }, i) => NOT_WHOLE[why](matchesOf(n, counts[i])))));
+}
+
+/** Who won the matches that numbers about whole matches rest on, and the rest.
+ *  Only why there are none when no match is whole. */
 function wholeMatches({ facts: { whole, notWhole } }: TimelineStats): string[] {
   if (notWhole.length === 0) return [];
-  const why = (Object.keys(NOT_WHOLE) as NotWholeWhy[]).flatMap((reason) => {
-    const n = notWhole.filter((match) => match.why === reason).length;
-    return n > 0 ? [NOT_WHOLE[reason](matchesOf(n, inWords(n)))] : [];
-  });
+  const why = whyNotWhole(notWhole);
+  if (whole.matches === 0) return [`${why}.`];
   const [more, fewer] = [...PLAYERS].sort((a, b) => whole.wins[b] - whole.wins[a]);
   return [[
-    `${capital(listed(why))}, so numbers that need a whole match use the other ${whole.matches}.`,
+    `${why}, so numbers that need a whole match use the other ${whole.matches}.`,
     `${more} won ${whole.wins[more]} of those and ${fewer} ${whole.wins[fewer]}.`,
     ...winsLeftOut(notWhole),
   ].join(' ')];
