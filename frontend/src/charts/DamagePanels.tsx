@@ -64,8 +64,9 @@ function Panel({ story, player, fighter, at, compact }: Omit<DamagePanelsProps, 
   const box = { minWidth: 0, background: 'var(--card)', border: '1px solid var(--line-2)', borderRadius: 14, position: 'relative' } as const;
   if (compact) {
     return (
-      <div style={{ ...box, padding: '9px 10px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 6 }}>
+      // On one row where there is room, as on a phone on its side.
+      <div style={{ ...box, padding: '9px 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
           <Icon fighter={fighter} size={30} />
           <Percent standing={standing} size={32} />
         </div>

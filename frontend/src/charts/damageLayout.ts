@@ -66,12 +66,14 @@ export const DOT = { radius: 3, ring: 1.5 } as const;
 /** A modal takes 90% of the screen (ModalShell). Its header, the panels under
  *  the plot and the gaps between come off that. */
 const MODAL_SHARE = 0.9;
-export const BESIDE_PLOT = 184;
+const BESIDE_PLOT = 161;
+/** One line of a note above the plot, with its gap. */
+const NOTE_HEIGHT = 31;
 const LOWEST_PLOT = 150;
 
 /** On a short screen, low enough to show whole together with its panels. */
-export function plotHeight(width: number, screen = Infinity): number {
-  const room = Math.floor(screen * MODAL_SHARE) - BESIDE_PLOT;
+export function plotHeight(width: number, screen = Infinity, notes = 0): number {
+  const room = Math.floor(screen * MODAL_SHARE) - BESIDE_PLOT - notes * NOTE_HEIGHT;
   return Math.min(width < 480 ? 250 : 330, Math.max(LOWEST_PLOT, room));
 }
 

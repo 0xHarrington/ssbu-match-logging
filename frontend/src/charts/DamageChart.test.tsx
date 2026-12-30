@@ -58,7 +58,11 @@ describe('DamagePanels', () => {
   });
 
   it('claims no knockout when the end was not seen', () => {
-    expect(textOf(panels(storyOf({ ...finished, endSeen: false })))).toBe('146 % Matt 1 stock left 77 % Shayne 1 stock left');
+    expect(textOf(panels(storyOf({ ...finished, endSeen: false })))).toBe('146 % Matt 77 % Shayne');
+  });
+
+  it('says KO only of the loser when both went out on the last hit', () => {
+    expect(textOf(panels(storyOf(bothOut, 'left')))).toBe('– Matt 2 stocks left KO Shayne 0 stocks left');
   });
 
   it('has a dash once a line stops with nobody known to be out', () => {

@@ -4,7 +4,7 @@ import { formatClock } from '../capture/replay';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useScreenHeight } from '../hooks/useScreenHeight';
 import type { Player } from '../types';
-import { READ_LIMITS, percentAt, summaryOf, type DamageStory } from './damage';
+import { READ_LIMITS, standingAt, summaryOf, type DamageStory } from './damage';
 import { MARGIN, plotHeight } from './damageLayout';
 import { DamagePanels } from './DamagePanels';
 import { DamagePlot } from './DamagePlot';
@@ -20,10 +20,9 @@ interface DamageChartProps {
 }
 
 function valueAt(story: DamageStory, player: Player, at: number): string {
-  const line = story.lines[player];
-  const percent = percentAt(line, at);
+  const { percent, out } = standingAt(story, player, at);
   if (percent !== null) return pct(percent);
-  return line.out && at > line.end[0] ? 'out' : '–';
+  return out ? 'out' : '–';
 }
 
 const KEY_STEPS: Record<string, number> = {
@@ -77,7 +76,7 @@ export function DamageChart({ story, order, fighters, notes }: DamageChartProps)
   const [at, setAt] = useState<number | null>(null);
   const screen = useScreenHeight();
   const compact = useMediaQuery(SMALL);
-  const heightAt = (width: number) => plotHeight(width, screen);
+  const heightAt = (width: number) => plotHeight(width, screen, notes.length);
   return (
     <div style={{ fontFamily: SANS }}>
       {notes.map((note) => (

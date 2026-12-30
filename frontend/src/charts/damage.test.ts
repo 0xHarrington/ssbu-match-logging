@@ -183,8 +183,17 @@ describe('standingAt', () => {
     expect(at(finished, 'Shayne', null)).toEqual({ percent: 77.1, out: false, stocksLeft: 1 });
   });
 
-  it('has everyone at their last read when the end was not seen', () => {
-    expect(at({ ...finished, endSeen: false }, 'Matt', null)).toEqual({ percent: 146, out: false, stocksLeft: 1 });
+  it('has everyone at their last read when the end was not seen, and leaves the count to the log', () => {
+    const unseen = { ...finished, endSeen: false };
+    expect(at(unseen, 'Matt', null)).toEqual({ percent: 146, out: false, stocksLeft: null });
+    // Up to a moment that was read, the count holds.
+    expect(at(unseen, 'Matt', 126)).toEqual({ percent: 124.6, out: false, stocksLeft: 1 });
+  });
+
+  it('does not call the winner out for losing a stock on the last hit', () => {
+    const story = damageStory(linked(bothOut, { mattSide: 'left' }));
+    expect(standingAt(story, 'Matt', null)).toEqual({ percent: null, out: false, stocksLeft: 2 });
+    expect(standingAt(story, 'Shayne', null)).toEqual({ percent: null, out: true, stocksLeft: 0 });
   });
 
   it.each(['joinedLate', 'interrupted'] as const)('counts no stocks when %s, as some may be missing', (flag) => {

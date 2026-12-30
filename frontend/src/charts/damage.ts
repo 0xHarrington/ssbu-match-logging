@@ -113,14 +113,15 @@ export function percentAt({ steps, end }: DamageLine, sec: number): number | nul
 export interface Standing {
   /** Null once their reads have stopped. */
   readonly percent: number | null;
-  /** Knocked out for good. */
+  /** Out of the match. Not so for a winner who lost a stock on the last hit. */
   readonly out: boolean;
-  /** Null when a lost stock may have gone unseen. */
+  /** Null when a lost stock may have gone unseen, so also at the end of a match
+   *  whose end was. */
   readonly stocksLeft: number | null;
 }
 
 /** At a moment, or as the match ended when there is none. */
-export function standingAt({ lines, stocksCounted }: DamageStory, player: Player, sec: number | null): Standing {
+export function standingAt({ lines, stocksCounted, winner }: DamageStory, player: Player, sec: number | null): Standing {
   const line = lines[player];
   const at = sec ?? Infinity;
   // A drop shows a zero at once. The last stock has none, so its percent stays
@@ -128,11 +129,11 @@ export function standingAt({ lines, stocksCounted }: DamageStory, player: Player
   const lost = line.stocks.filter(
     (stock, i) => stock.lost && (at > stock.until || (at === stock.until && i < line.stocks.length - 1)),
   );
-  const out = line.out && at > line.end[0];
+  const counted = stocksCounted && (sec !== null || winner !== null);
   return {
-    percent: sec === null && !out ? line.end[1] : percentAt(line, at),
-    out,
-    stocksLeft: stocksCounted ? Math.max(0, STOCKS_PER_PLAYER - lost.length) : null,
+    percent: sec === null && !line.out ? line.end[1] : percentAt(line, at),
+    out: line.out && player !== winner && at > line.end[0],
+    stocksLeft: counted ? Math.max(0, STOCKS_PER_PLAYER - lost.length) : null,
   };
 }
 

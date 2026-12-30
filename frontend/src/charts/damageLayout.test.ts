@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { LinkedPercents } from '../types';
 import { damageStory } from './damage';
 import {
-  BESIDE_PLOT,
   CLOCK,
   MARGIN,
   boxOf,
@@ -58,8 +57,13 @@ describe('plotHeight', () => {
   });
 
   it('fits the plot and the panels under it in the modal of a phone on its side', () => {
-    expect(plotHeight(752, 390)).toBe(Math.floor(390 * 0.9) - BESIDE_PLOT);
-    expect(plotHeight(752, 390)).toBeGreaterThan(150);
+    // Measured in Chrome at 844 by 390: the modal, less its borders, and what is
+    // in it besides the plot. A note above the plot takes a line of its own.
+    const [modal, header, padding, panels, note] = [349, 83, 8, 12 + 52, 31];
+    const used = (notes: number) => header + padding + notes * note + plotHeight(752, 390, notes) + panels;
+    expect(used(0)).toBeLessThanOrEqual(modal);
+    expect(used(1)).toBeLessThanOrEqual(modal);
+    expect(plotHeight(752, 390)).toBeGreaterThan(180);
   });
 
   it('stops shrinking while there is still a plot to read', () => {
@@ -170,7 +174,7 @@ describe('placeLabels among crosses', () => {
 });
 
 describe('damagePlot', () => {
-  it.each([[226, 250], [296, 250], [476, 150], [640, 330], [776, 330], [752, 167]])('keeps every label of real matches apart at %d by %d px', (width, height) => {
+  it.each([[226, 250], [296, 250], [476, 150], [640, 330], [776, 330], [752, 190]])('keeps every label of real matches apart at %d by %d px', (width, height) => {
     for (const timeline of [finished, bothOut]) {
       const { labels } = damagePlot(storyOf(timeline), width, height);
       const boxes = labels.map(boxOf);
