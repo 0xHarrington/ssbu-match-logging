@@ -5,7 +5,7 @@
 // seconds count from when reading began.
 import { OUTLIVES_SEC, STOCKS_PER_PLAYER } from '../capture/percentTimeline';
 import type { LinkedPercents, Match, Player } from '../types';
-import { contradiction, damageStory, type DamageLine, type DamageStory } from './damage';
+import { contradiction, damageStory, uncountedBecause, type DamageLine, type DamageStory, type UncountedWhy } from './damage';
 import { opponentOf } from './gameLog';
 import { tenths } from './resample';
 
@@ -21,17 +21,14 @@ const SAME_MOMENT = tenths(OUTLIVES_SEC);
 
 // --- What a timeline may be used for ----------------------------------------
 
-export type LeftOutWhy = 'joinedLate' | 'interrupted' | 'sidesNotRead';
+export type LeftOutWhy = UncountedWhy | 'sidesNotRead';
 
 /** Why a timeline can't count for anything. Empty when it can: a stock may have
  *  gone unseen, or the stocks may be the other player's. */
-export function leftOutBecause({ timeline, sidesSure }: LinkedPercents): LeftOutWhy[] {
-  return [
-    ...(timeline.joinedLate ? (['joinedLate'] as const) : []),
-    ...(timeline.interrupted ? (['interrupted'] as const) : []),
-    ...(sidesSure ? [] : (['sidesNotRead'] as const)),
-  ];
-}
+export const leftOutBecause = ({ timeline, sidesSure }: LinkedPercents): LeftOutWhy[] => [
+  ...uncountedBecause(timeline),
+  ...(sidesSure ? [] : (['sidesNotRead'] as const)),
+];
 
 export type NotWholeWhy = 'endNotSeen' | 'noWinner' | 'disagreesWithLog';
 
