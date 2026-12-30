@@ -85,7 +85,7 @@ describe('the sentences above the stats', () => {
   it('name the fighter of a player who mostly used one, for either player', () => {
     const night = (falcons: number) => many(12, (i) => ofFighters(i, i < falcons ? 'Captain Falcon' : 'Fox', 'Zero Suit Samus'));
     expect(saidIn(statsOf(night(9)))[0]).toMatch(
-      /Matt played Captain Falcon in 9 of the 12, so his numbers are mostly Falcon's\. Shayne played Zero Suit Samus in 12 of the 12, so his numbers are mostly Zero Suit Samus's\.$/,
+      /Matt played Captain Falcon in 9 of the 12, so Matt's numbers are mostly Falcon's\. Shayne played Zero Suit Samus in 12 of the 12, so Shayne's numbers are mostly Zero Suit Samus's\.$/,
     );
     expect(saidIn(statsOf(night(8)))[0]).not.toContain('Matt played');
   });

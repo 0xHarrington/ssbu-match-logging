@@ -83,7 +83,7 @@ function source(stats: TimelineStats, night: Night): string {
   const mostly = PLAYERS.flatMap((player) => {
     const main = mainFighter[player];
     return main?.mostly
-      ? [`${player} played ${main.fighter} in ${main.matches} of the ${main.of}, so his numbers are mostly ${calledName(main.fighter)}'s.`]
+      ? [`${player} played ${main.fighter} in ${main.matches} of the ${main.of}, so ${player}'s numbers are mostly ${calledName(main.fighter)}'s.`]
       : [];
   });
   return [
