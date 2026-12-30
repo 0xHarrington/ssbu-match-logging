@@ -6,7 +6,7 @@ percent_labels.json lists moments of a recording whose damage meters were read
 by eye. Each labelled digit is cut out, the cuts of one digit are lined up with
 each other, and their median becomes its template. Pixels that change from cut
 to cut (the scenery behind the meter) get little weight. The browser does the
-reading (frontend/src/capture/percentReader.ts). See plans/012.
+reading (frontend/src/capture/percentReader.ts).
 """
 
 from __future__ import annotations

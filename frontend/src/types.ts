@@ -1,8 +1,5 @@
-// Shared domain types for the Session Command Center redesign.
-//
-// Scope note: this consolidates only the shapes the new Session/shell screens
-// consume. Older pages keep their locally-declared interfaces; this is not a
-// full type-consolidation sweep.
+// Shared domain types: the shapes lib/api.ts returns. Pages that call `fetch`
+// themselves declare their own.
 
 import type { MatchPercents } from './capture/percentTimeline';
 
@@ -70,8 +67,7 @@ export interface SessionStats {
 }
 
 /** /matchup_stats — all-time head-to-head for one char-vs-char pairing.
- *  `recent_n` is populated only when the recent_n query param is passed
- *  (added to the backend as part of this redesign). */
+ *  `recent_n` is populated only when the recent_n query param is passed. */
 export interface MatchupStats {
   total_games: number;
   shayne_wins: number;
@@ -85,7 +81,7 @@ export interface MatchupStats {
   };
 }
 
-/** Subset of /api/stats used by the redesign (all-time overview). */
+/** The part of /api/stats the session page uses. */
 export interface AllTimeStats {
   total_games: number;
   shayne_wins: number;
@@ -96,7 +92,7 @@ export interface AllTimeStats {
   monthly_activity?: Array<{ month: string; games: number }>;
 }
 
-/** Subset of /api/head_to_head_stats used by the redesign. */
+/** The part of /api/head_to_head_stats the session page uses. */
 export interface HeadToHeadStats {
   recent_form: {
     last_10: { shayne_wins: number; matt_wins: number; total_games: number };

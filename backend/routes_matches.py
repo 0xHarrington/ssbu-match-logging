@@ -123,7 +123,7 @@ def get_matchup_stats():
         return jsonify({"error": "Both characters must be specified"}), 400
 
     # Optional rolling window: `recent_n` returns the head-to-head record over
-    # the most recent N games of this matchup (redesign's on-deck "last 50" card).
+    # the most recent N games of this matchup (the session page's "last 50").
     recent_n = None
     recent_n_raw = request.args.get("recent_n")
     if recent_n_raw is not None:
@@ -212,7 +212,7 @@ def session_stats():
             # Return stats for specific session
             return jsonify(data_manager.get_session_stats(session_id))
 
-        # Otherwise, return current session stats (backward compatible)
+        # Otherwise, return today's stats
         # Get current date in Eastern time
         eastern = EASTERN
         now = datetime.now(eastern)
@@ -307,8 +307,8 @@ def undo_last_game() -> Any:
         return jsonify({"success": False, "message": str(e)}), 500
 
 
-# All stages that can appear on a match: the 8 currently-selectable stages,
-# Yoshi's Story (historical matches), and the no-stage placeholder.
+# All stages that can appear on a match: the 8 selectable stages, Yoshi's Story
+# (only on older matches), and the no-stage placeholder.
 VALID_STAGES = {
     "Battlefield",
     "Small Battlefield",

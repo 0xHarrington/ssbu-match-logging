@@ -1,8 +1,7 @@
 """Tests for the `recent_n` rolling-window param on /matchup_stats.
 
-Added for the Session Command Center redesign's on-deck matchup card, which
-shows an all-time / last-50 / this-session split. Only the seed row exists for
-Fox vs Falco (a Matt win), so most cases log extra games first.
+The session page's matchup card uses it for its last-50 column. Only the seed
+row exists for Fox vs Falco (a Matt win), so most cases log extra games first.
 """
 
 

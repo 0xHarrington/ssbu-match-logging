@@ -1,4 +1,4 @@
-"""The recorded-session scorer (plans/011), with no model calls."""
+"""The recorded-session scorer, with no model calls."""
 
 from tools.score_session import (
     Read,

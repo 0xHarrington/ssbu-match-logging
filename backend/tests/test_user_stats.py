@@ -1,12 +1,7 @@
 """Tests for GET /api/users/<username>/stats.
 
-Regression coverage for the production 500: the endpoint used to read
-`game_results.csv` relative to cwd instead of going through
-`data_manager._load_data()` (which honors DATA_DIR). In prod, cwd has no
-CSV at all, so this raised an unhandled FileNotFoundError. These tests
-assert the totals match the 2-row seed (not whatever CSV might happen to
-sit in backend/'s cwd), which only holds if the read goes through
-DATA_DIR.
+The totals must match the 2-row seed in DATA_DIR, not a game_results.csv that
+happens to sit in the working directory. In production there is none there.
 """
 
 

@@ -38,9 +38,9 @@ FRONTEND_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static
 
 logger = logging.getLogger(__name__)
 
-# Auto-logging V0 (plans/010): /api/vision/* keyframe -> extract -> confirm.
-# Module-level so tests can swap vision_service.extractor for a fake.
-# Percent timelines read by the capture page (plans/012) check its cards.
+# Auto capture (docs/CAPTURE.md). Module-level so tests can swap
+# vision_service.extractor for a fake. The percent timelines the capture page
+# reads check its cards (docs/PERCENTS.md).
 percent_store = PercentStore(DATA_DIR, _atomic_replace)
 vision_service = create_vision_service(
     data_manager, DATA_DIR, percent_store, match_links, atomic_replace=_atomic_replace

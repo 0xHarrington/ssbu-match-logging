@@ -1,5 +1,4 @@
 // Shared log/edit form controls: winner picker, stage grid, stocks picker.
-// Selected-state colors mirror the prototype exactly.
 import type { ReactNode } from 'react';
 import CharToken from './CharToken';
 import { PLAYER_HEX, PLAYER_PICK_BG } from '../palette';
@@ -13,7 +12,7 @@ interface WinnerPickerProps {
   mattChar: string;
   value: Player | null;
   onChange: (p: Player) => void;
-  /** 'stack' = two full-width rows (desktop rail); 'row' = side-by-side. */
+  /** 'stack' = two full-width rows; 'row' = side-by-side. */
   layout?: 'stack' | 'row';
   tokenSize?: number;
   /** Optional click handler on the token itself (opens a character picker). */

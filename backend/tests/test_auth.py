@@ -1,4 +1,4 @@
-"""Multi-user Basic auth (SITE_USERS), the legacy SITE_PASSWORD gate, and
+"""Per-user logins (SITE_USERS), the shared password (SITE_PASSWORD), and
 the /api/me identity endpoint."""
 
 import base64
@@ -78,7 +78,7 @@ class TestSiteUsers:
         assert client.post("/api/log_game", json={}).status_code == 401
 
 
-class TestLegacySitePassword:
+class TestSharedPassword:
     def test_shared_password_any_username(
         self, client, monkeypatch: pytest.MonkeyPatch
     ):

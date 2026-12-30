@@ -1,11 +1,10 @@
-// Shared page-level UI primitives for the interior platform pages (Statistics,
-// Character Analytics, Session History/Detail, Tearsheet). These carry the
-// redesign's visual language — the app shell already provides the sidebar; these
-// build the main content column that sits inside it.
+// Shared parts of the pages other than the session page (Statistics, Character
+// Analytics, Session History/Detail, Tearsheet). The app shell provides the
+// sidebar; these build the main content column inside it.
 import type { CSSProperties, ReactNode } from 'react';
 
-/** The main content column: matches the design's `padding:30px 34px; gap:22px`,
- *  tightened on mobile. Every interior page wraps its body in this. */
+/** The main content column, with less padding in narrow windows. Every page but
+ *  the session page wraps its body in this. */
 export function PageColumn({ children, gap = 22 }: { children: ReactNode; gap?: number }) {
   return (
     <div className="page-column" style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap }}>

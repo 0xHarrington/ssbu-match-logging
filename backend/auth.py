@@ -33,7 +33,7 @@ def canonical_player(name: str) -> str | None:
 def _configured_users() -> dict[str, str]:
     """Per-user credentials from SITE_USERS ('user:pass,user2:pass2').
 
-    Empty when SITE_USERS is unset (dev, or legacy SITE_PASSWORD deployments).
+    Empty when SITE_USERS is unset (dev, or one shared SITE_PASSWORD).
     Usernames are case-insensitive; passwords may contain ':' but not ','.
     """
     users: dict[str, str] = {}
@@ -52,12 +52,12 @@ def _authed_username() -> str | None:
 
     Three modes:
     - SITE_USERS set: username+password must match a configured user.
-    - Legacy SITE_PASSWORD only: any/blank username, shared password ('' when
+    - SITE_PASSWORD only: any/blank username, shared password ('' when
       no username was sent).
     - Neither (dev): every request passes as DEV_USER (default 'matt').
     """
     users = _configured_users()
-    legacy_password = os.environ.get("SITE_PASSWORD")
+    shared_password = os.environ.get("SITE_PASSWORD")
     auth = request.authorization
     if users:
         if not auth or not auth.username or not auth.password:
@@ -66,9 +66,9 @@ def _authed_username() -> str | None:
         if expected is not None and hmac.compare_digest(auth.password, expected):
             return auth.username.strip().lower()
         return None
-    if legacy_password:
+    if shared_password:
         password = auth.password if auth else None
-        if password and hmac.compare_digest(password, legacy_password):
+        if password and hmac.compare_digest(password, shared_password):
             return (auth.username or "").strip().lower()
         return None
     return os.environ.get("DEV_USER", "matt").strip().lower()
@@ -97,7 +97,7 @@ def _same_origin(req: Any) -> bool:
 def require_site_auth() -> Response | tuple[Any, int] | None:
     """Gate the whole app behind HTTP Basic auth when credentials are configured.
 
-    SITE_USERS gives per-user logins; SITE_PASSWORD is the legacy shared gate.
+    SITE_USERS gives per-user logins; SITE_PASSWORD is one password for everyone.
     Both unset in dev (no-op via _authed_username's DEV_USER fallback).
 
     When credentials are configured, state-changing requests must also be
@@ -130,7 +130,7 @@ def require_site_auth() -> Response | tuple[Any, int] | None:
 def get_me():
     """Who is logged in, as the frontend's home player.
 
-    Unknown usernames (legacy shared-password logins, dev overrides) fall back
+    Unknown usernames (shared-password logins, dev overrides) fall back
     to Matt so the UI always has a home player.
     """
     username = _authed_username() or ""

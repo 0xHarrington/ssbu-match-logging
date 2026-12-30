@@ -1,4 +1,4 @@
-"""Turning a finished match into a confirm card (plans/011 step 2)."""
+"""Turning a finished match into a confirm card."""
 
 from typing import Any
 

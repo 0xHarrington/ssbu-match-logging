@@ -1,4 +1,4 @@
-// AppShell — the redesign's application frame.
+// AppShell — the frame around every page.
 //
 // Medium and wide windows: a left sidebar (logo, nav, active-rivalry card) + a
 // fluid content area. From 1220px up it can collapse to an icon-only 68px

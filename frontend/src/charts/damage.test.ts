@@ -14,7 +14,7 @@ const linked = (timeline: Timeline, fields: Partial<LinkedPercents> = {}): Linke
   timeline,
   ...fields,
 });
-/** The same match as the reader stores it now: Shayne's 120.4 was read once,
+/** The same match with its last hit read: Shayne's 120.4 was read once,
  *  1.4 s before the 0.0. */
 const hitReadOnce: Timeline = {
   ...finished,

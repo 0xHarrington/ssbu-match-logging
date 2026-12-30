@@ -3,8 +3,8 @@
 Reads every saved frame with the code the app uses and compares each match, and
 the card it would have shown, with the truth. A match's own frames are left out
 of the stage references while it is being scored. Reads are cached per prompt,
-model and reference file, so a re-run costs nothing. See plans/011 for how the
-frames and the truth table are made.
+model and reference file, so a re-run costs nothing. See docs/CAPTURE.md for how
+the frames and the truth table are made.
 
     ANTHROPIC_API_KEY=... python tools/score_session.py FRAMES_DIR TRUTH.json
 """

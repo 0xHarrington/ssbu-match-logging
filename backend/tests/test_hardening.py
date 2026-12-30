@@ -1,9 +1,4 @@
-"""Regression tests for plan 004 — backend small-bore hardening bundle.
-
-Each class below corresponds to one lettered lever in
-plans/004-backend-hardening-bundle.md. Fixtures per conftest.py; assertion
-style per test_match_editor.py.
-"""
+"""Small edge cases in the backend, one class each."""
 
 from pathlib import Path
 

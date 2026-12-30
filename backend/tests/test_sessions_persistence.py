@@ -1,10 +1,9 @@
 """Tests for the non-destructive GET /api/sessions read path and the
-startup session-id backfill (plan 001).
+startup session-id backfill.
 
-The old get_sessions() loaded through _load_data (which drops malformed rows)
-and persisted the filtered frame back to disk on every call. These tests pin
-the fix: reads never write, and session-id persistence lives only in the
-startup repair pass.
+_load_data drops malformed rows, so writing its result back would lose them.
+Reads therefore never write; missing session ids are saved only by the startup
+repair pass.
 """
 
 import re
@@ -81,7 +80,7 @@ class TestGetSessionsNonDestructive:
         assert pd.isna(row["matt_character"])
 
     def test_get_does_not_write(self, client, data_dir: Path) -> None:
-        # No session_id: the old code would persist an assigned id here.
+        # No session_id: the read assigns one but must not save it.
         row = {**_valid_row(), "session_id": None}
         _write_rows(data_dir, [row])
 

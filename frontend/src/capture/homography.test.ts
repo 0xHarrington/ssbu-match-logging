@@ -10,7 +10,7 @@ import {
   squareToQuad,
 } from './homography';
 
-// The TV as it appeared in V0's one saved frame (720x1280, phone in portrait).
+// The TV in a real frame filmed with the phone upright (720x1280).
 const JULY_TV: Quad = [
   { x: 158 / 720, y: 425 / 1280 },
   { x: 612 / 720, y: 478 / 1280 },

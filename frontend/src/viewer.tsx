@@ -3,8 +3,8 @@
 // The whole UI is denominated around the "home" player (the logged-in user):
 // their side reads first, positive momentum/lead means they're ahead, and the
 // brand accent (--home / --home-soft CSS vars) takes their color. Identity
-// comes from /api/me (Basic-auth username); dev and legacy shared-password
-// logins fall back to Matt.
+// comes from /api/me (Basic-auth username); dev, and shared-password
+// logins under another name, fall back to Matt.
 import {
   createContext,
   useContext,

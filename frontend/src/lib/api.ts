@@ -1,10 +1,8 @@
-// Typed API client for the Session Command Center redesign.
-//
-// The app historically calls `fetch` inline in every component with locally
-// redeclared response types. New screens go through this module instead so the
-// payload shapes live in one place (src/types.ts) and errors surface uniformly.
-// Paths are relative — Vite proxies /api, /log_game, /matchup_stats to Flask in
-// dev, and in prod the SPA is served same-origin by Flask.
+// Typed API client: response shapes live in src/types.ts and errors surface the
+// same way everywhere. Put new calls here. Some pages still call `fetch` with
+// types of their own.
+// Paths are relative: Vite proxies /api to Flask in dev, and Flask serves the
+// built app itself in production.
 
 import type {
   AllTimeStats,
@@ -93,7 +91,7 @@ export const getMatches = (params: {
 // --- Matchup / stats ------------------------------------------------------
 
 /** All-time head-to-head for one char-vs-char pairing. Pass `recentN` to also
- *  get a windowed record (e.g. last 50) via the redesign's backend param. */
+ *  get a windowed record (e.g. last 50). */
 export const getMatchupStats = (
   shayneCharacter: string,
   mattCharacter: string,
@@ -150,7 +148,7 @@ export const getCharacters = () =>
     all_characters: string[];
   }>('/api/characters');
 
-// --- Auto-logging vision (plans/010, plans/011) ---------------------------
+// --- Auto capture ---------------------------------------------------------
 
 /** Multipart keyframe upload — bypasses request() so the browser sets the
  *  multipart boundary itself. */
@@ -200,7 +198,7 @@ export interface PercentTimelinePayload extends MatchPercents, StockSummary {
   matchNumber: number | null;
 }
 
-/** Stores one match's percent timeline (plans/012). Safe to send again. */
+/** Stores one match's percent timeline. Safe to send again. */
 export const postPercentTimeline = (timeline: PercentTimelinePayload) =>
   request<{ success: boolean }>('/api/percents', {
     method: 'POST',
