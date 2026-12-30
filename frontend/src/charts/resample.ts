@@ -145,7 +145,8 @@ const isPastZero = (gap: RawGap | null): boolean =>
 
 /** A gap is clear when its whole range is on one side of zero, further out than
  *  the reader's misses could push it, with every match in and with any one of
- *  them left out. `gapOf` works the gap out for the matches it is given. */
+ *  them left out. `gapOf` works the gap out for the matches it is given, and the
+ *  misses' allowance with it. */
 export function judge<T>(matches: readonly T[], gapOf: (kept: readonly T[]) => RawGap | null): Gap {
   const full = gapOf(matches);
   if (!full) throw new Error('A gap needs a value on both sides');

@@ -165,6 +165,26 @@ describe('a clear gap between the players', () => {
     expect(stats.lastRead).toMatchObject({ gap: { value: 15, clear: false } });
   });
 
+  it('is held against the misses worked out again with each match left out', () => {
+    // Matt’s last reads are all 110. Shayne’s are 85 and 115 in twelve matches and
+    // 100 three times in six, so the gap is 10.0 in every draw. Eight low reads
+    // can’t move his median of 42 stocks, but they can lift one of 39 by 15.
+    const shayneWins = (i: number) => mattWins(i, {
+      winner: 'Shayne',
+      Matt: { lastSeenAt: 100, stocks: [{ reads: [[10, 110]], lostAt: 20 }, { reads: [[30, 110]], lostAt: 45 }, { reads: [[95, 110]] }] },
+      Shayne: { lastSeenAt: 104, stocks: [{ reads: [[12, 85]], lostAt: 25 }, { reads: [[35, 115]], lostAt: 50 }, { reads: [[95, 40]] }] },
+    }, { left: 1 });
+    const stats = statsOf(many(18, (i) => (i < 12 ? shayneWins(i) : mattWins(i, {}, { matt: 110, shayne: 100 }))));
+    expect(stats.lastRead).toMatchObject({ gap: { value: 10, lo: 10, hi: 10, allowance: 0, clear: false } });
+  });
+
+  it('is held against the misses spread over one match fewer, for damage per match', () => {
+    // 190.0 on Matt’s meter and 197.7 on Shayne’s in every match. Ten low reads
+    // come to 7.5 a match over 26 matches and to 7.8 over 25.
+    const stats = statsOf(many(26, (i) => mattWins(i, {}, { left: 1, matt: 90, shayne: 65.9 })));
+    expect(stats.damagePerMatch).toMatchObject({ gap: { value: -7.7, lo: -7.7, hi: -7.7, allowance: 7.5, clear: false } });
+  });
+
   it('covers who led first, who was ahead for longer and who took first damage', () => {
     // Shayne’s meter moves first, Matt leads first and is never behind.
     expect(clearIn(many(26, (i) => mattWins(i)))).toEqual(['stockLength', 'damagePerMatch', 'firstLead', 'timeAhead', 'firstDamage']);
