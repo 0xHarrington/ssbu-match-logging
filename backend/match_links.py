@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -160,22 +160,37 @@ class MatchLinks:
         self._replace(self.path, write)
 
 
-def create_link_blueprint(links: MatchLinks, timelines: PercentStore) -> Blueprint:
+def create_link_blueprint(
+    links: MatchLinks,
+    timelines: PercentStore,
+    match_ids_in: Callable[[str], Sequence[str]],
+) -> Blueprint:
+    """`match_ids_in` gives a session's match ids in the order they were logged."""
     bp = Blueprint("match_links", __name__)
 
-    @bp.route("/api/matches/<match_id>/percents", methods=["GET"])
-    def match_percents(match_id: str) -> Any:
-        link = links.all().get(match_id)
+    def percents_of(match_id: str, link: Link | None) -> dict[str, Any] | None:
         timeline = link and timelines.for_card(_card_key(link))
         if not link or not timeline:
-            return jsonify({"success": False, "message": "No timeline"}), 404
-        percents = {
+            return None
+        return {
             "matchId": match_id,
             "mattSide": link["mattSide"],
             "sidesSure": link["sidesSure"],
             "timeline": timeline,
         }
+
+    @bp.route("/api/matches/<match_id>/percents", methods=["GET"])
+    def match_percents(match_id: str) -> Any:
+        percents = percents_of(match_id, links.all().get(match_id))
+        if not percents:
+            return jsonify({"success": False, "message": "No timeline"}), 404
         return jsonify({"success": True, "percents": percents})
+
+    @bp.route("/api/sessions/<session_id>/percents", methods=["GET"])
+    def session_percents(session_id: str) -> Any:
+        known = links.all()
+        found = [percents_of(m, known.get(m)) for m in match_ids_in(session_id)]
+        return jsonify({"success": True, "percents": [p for p in found if p]})
 
     @bp.route("/api/percents/linked", methods=["GET"])
     def linked_matches() -> Any:

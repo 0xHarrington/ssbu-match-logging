@@ -217,6 +217,13 @@ export const getMatchPercents = (matchId: string) =>
     return r.percents;
   });
 
+/** The percent timelines of a session's matches, in the order they were logged.
+ *  Matches without one are left out, so the list can be empty. */
+export const getSessionPercents = (sessionId: string) =>
+  request<{ success: boolean; percents: LinkedPercents[] }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/percents`,
+  ).then((r) => r.percents);
+
 export const getVisionPending = () =>
   request<{ success: boolean; pending: VisionPendingMatch[] }>(
     '/api/vision/pending',

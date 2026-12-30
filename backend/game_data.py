@@ -687,6 +687,12 @@ class GameDataManager:
         page = df.iloc[offset : offset + limit].fillna("")
         return {"matches": page.to_dict("records"), "total": total}
 
+    def match_ids(self, session_id: str) -> list[str]:
+        """Ids of a session's matches, in the order they were logged."""
+        df = self._load_data()
+        ids = df.loc[df["session_id"] == session_id, "match_id"]
+        return ids.dropna().astype(str).tolist()
+
     def update_match(
         self, match_id: str, updates: dict[str, Any]
     ) -> dict[str, dict[str, Any]] | None:
