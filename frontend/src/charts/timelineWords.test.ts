@@ -22,7 +22,21 @@ describe('a session with too few timelines', () => {
   it('says there are none', () => {
     const none = { kind: 'none', said: ['No match in this session has a percent timeline, so there are no damage stats.'] };
     expect(wordsOf(statsOf([], 3))).toEqual(none);
-    expect(wordsOf(statsOf([mattWins(0, { flags: { interrupted: true } })]))).toEqual(none);
+  });
+
+  it('says that every one is left out, when there are some', () => {
+    const flagged = [
+      mattWins(0, { flags: { interrupted: true } }),
+      mattWins(1, { flags: { joinedLate: true } }),
+      mattWins(2, { sidesSure: false }),
+    ];
+    expect(wordsOf(statsOf(flagged, 3))).toEqual({
+      kind: 'none',
+      said: ["3 filmed matches are left out because reading was interrupted, began late, or the name tags weren't read. That leaves none for damage stats."],
+    });
+    expect(wordsOf(statsOf(flagged.slice(0, 1))).said).toEqual([
+      "1 filmed match is left out because reading was interrupted, began late, or the name tags weren't read. That leaves none for damage stats.",
+    ]);
   });
 
   it('says how many there are when no stat has enough', () => {
@@ -33,10 +47,12 @@ describe('a session with too few timelines', () => {
     expect(wordsOf(statsOf([mattWins(0)])).said[0]).toMatch(/^1 match in this session has a percent timeline\. /);
   });
 
-  it('says so of the timelines left out then too', () => {
-    const night = [mattWins(0), mattWins(1, { flags: { joinedLate: true } })];
-    expect(wordsOf(statsOf(night)).said[1])
-      .toBe("1 filmed match is left out because reading was interrupted, began late, or the name tags weren't read.");
+  it('counts the timelines left out too, then says how many they are', () => {
+    const night = [...many(4, (i) => mattWins(i)), mattWins(4, { flags: { joinedLate: true } })];
+    expect(wordsOf(statsOf(night)).said).toEqual([
+      "5 matches in this session have a percent timeline. That's too few for these stats, which need 20 lost stocks from each player or 25 matches.",
+      "1 filmed match is left out because reading was interrupted, began late, or the name tags weren't read.",
+    ]);
   });
 
   it('says what each stat needs when only some have enough', () => {
@@ -74,14 +90,14 @@ describe('the sentences above the stats', () => {
     expect(saidIn(statsOf(night(8)))[0]).not.toContain('Matt played');
   });
 
-  it('say how many timelines a flag left out, right after where the numbers come from', () => {
+  it('count every filmed match, then say how many of them a flag left out', () => {
     const flagged = [
       mattWins(50, { flags: { joinedLate: true } }),
       mattWins(51, { flags: { interrupted: true } }),
       mattWins(52, { sidesSure: false }),
     ];
-    expect(saidIn(statsOf([...many(12, (i) => close(i)), ...flagged]))[0]).toContain(
-      "These numbers come from 12 of the 15 games logged on February 3, the ones that were filmed. 3 filmed matches are left out because reading was interrupted, began late, or the name tags weren't read. Matt played",
+    expect(saidIn(statsOf([...many(12, (i) => close(i)), ...flagged], 5))[0]).toContain(
+      "These numbers come from 15 of the 20 games logged on February 3, the ones that were filmed. 3 filmed matches are left out because reading was interrupted, began late, or the name tags weren't read. Matt played",
     );
     expect(saidIn(statsOf(many(12, (i) => close(i)))).join()).not.toContain('left out because');
   });

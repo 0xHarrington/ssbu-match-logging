@@ -140,6 +140,19 @@ describe('a session with too few timelines', () => {
     await close();
   });
 
+  it('says that every timeline is left out, with the way back and nothing else', async () => {
+    serveMadeUp(many(3, (i) => mattWins(i, { flags: { interrupted: true } })));
+    const mounted = await open('s1');
+    await loaded(mounted);
+    const { page, close } = mounted;
+    expect(page.textContent).toContain('3 filmed matches are left out because');
+    expect(page.textContent).toContain('That leaves none for damage stats.');
+    expect(page.textContent).not.toContain('No match in this session has a percent timeline');
+    expect(page.querySelector('a')?.textContent).toBe('← Back to the session');
+    expect([headings(page), page.querySelectorAll('svg').length]).toEqual([[], 0]);
+    await close();
+  });
+
   it('draws the matches it has and one sentence when no stat has enough', async () => {
     serveMadeUp(many(4, (i) => mattWins(i)));
     const mounted = await open('s1');

@@ -76,7 +76,7 @@ function dayInWords(startedOn: string): string {
 
 /** Where the numbers come from, and whose fighter they are mostly about. */
 function source(stats: TimelineStats, night: Night): string {
-  const { logged, used, mainFighter } = stats.facts;
+  const { logged, filmed, mainFighter } = stats.facts;
   const mostly = PLAYERS.flatMap((player) => {
     const main = mainFighter[player];
     return main?.mostly
@@ -84,7 +84,7 @@ function source(stats: TimelineStats, night: Night): string {
       : [];
   });
   return [
-    `These numbers come from ${used} of the ${logged} games logged on ${dayInWords(night.startedOn)}, the ones that were filmed.`,
+    `These numbers come from ${filmed} of the ${logged} games logged on ${dayInWords(night.startedOn)}, the ones that were filmed.`,
     ...leftOut(stats),
     ...mostly,
   ].join(' ');
@@ -263,6 +263,7 @@ function wordsFor<Name extends StatName>(name: Name, stats: TimelineStats, order
 }
 
 const NONE = 'No match in this session has a percent timeline, so there are no damage stats.';
+const NONE_LEFT = 'That leaves none for damage stats.';
 
 const tooFew = (n: number): string =>
   `${n} match${n === 1 ? '' : 'es'} in this session ${n === 1 ? 'has' : 'have'} a percent timeline. ` +
@@ -271,8 +272,10 @@ const tooFew = (n: number): string =>
 /** `order` is the order the page shows the players in. */
 export function pageWords(stats: TimelineStats, night: Night, order: Order): PageWords {
   const names = Object.keys(STAT_NAMES) as StatName[];
-  if (stats.facts.used === 0) return { kind: 'none', said: [NONE] };
-  if (!names.some((name) => stats[name].enough)) return { kind: 'tooFew', said: [tooFew(stats.facts.used), ...leftOut(stats)] };
+  const { filmed, used } = stats.facts;
+  if (filmed === 0) return { kind: 'none', said: [NONE] };
+  if (used === 0) return { kind: 'none', said: [[...leftOut(stats), NONE_LEFT].join(' ')] };
+  if (!names.some((name) => stats[name].enough)) return { kind: 'tooFew', said: [tooFew(filmed), ...leftOut(stats)] };
   return {
     kind: 'stats',
     said: [source(stats, night), ...wholeMatches(stats), ...orderPlayed(stats), clearGaps(stats), readersError(night)],
