@@ -1,5 +1,5 @@
-// The night of 2026-12-23, filmed for 38 of its 69 games. The numbers were worked
-// out from the same timelines by a separate program in another language.
+// The night of 2026-12-23: 38 of its 69 games have a timeline. The expected numbers
+// come from the same timelines through a separate program in another language.
 import { describe, expect, it } from 'vitest';
 import type { Player } from '../types';
 import { filmedMatches, matches, percents } from './fixtures/dec23';
