@@ -1,0 +1,236 @@
+import { describe, expect, it } from 'vitest';
+import type { Player } from '../types';
+import { madeUp, type MadeUpMatch } from './fixtures/madeUp';
+import { timelineStats, type TimelineStats } from './timelineStats';
+
+const ON_FALCON = { Matt: 'Captain Falcon', Shayne: 'Snake' };
+
+/** Matt wins with `left` stocks. He goes ahead at 30 s and is never behind. Each of
+ *  his lost stocks ends at `matt` percent and each of Shayne's at `shayne`. */
+function mattWins(i: number, fields: Partial<MadeUpMatch> = {}, { left = 2, matt = 90, shayne = 90 } = {}): MadeUpMatch {
+  const mattLoses = Array.from({ length: 3 - left }, (_, n) => ({ reads: [[41 + 20 * n, matt]] as const, lostAt: 50 + 20 * n }));
+  return {
+    id: `m${i}`,
+    startedAt: 1000 + 200 * i,
+    winner: 'Matt',
+    stocksLeft: left,
+    fighters: ON_FALCON,
+    Matt: { lastSeenAt: 124, stocks: [...mattLoses, { reads: [[115, 10]] }] },
+    Shayne: {
+      lastSeenAt: 120,
+      stocks: [{ reads: [[10, shayne]], lostAt: 30 }, { reads: [[40, shayne]], lostAt: 100 }, { reads: [[110, shayne]] }],
+    },
+    ...fields,
+  };
+}
+
+/** The same match with the players swapped. */
+const swapped = (match: MadeUpMatch): MadeUpMatch => ({ ...match, Matt: match.Shayne, Shayne: match.Matt, winner: 'Shayne' });
+
+const many = (n: number, make: (i: number) => MadeUpMatch): MadeUpMatch[] => Array.from({ length: n }, (_, i) => make(i));
+
+function statsOf(matches: readonly MadeUpMatch[], unfilmed = 0): TimelineStats {
+  const made = matches.map(madeUp);
+  const others = Array.from({ length: unfilmed }, (_, i) => madeUp(mattWins(900 + i)).logged);
+  return timelineStats(made.map(({ linked }) => linked), [...others, ...made.map(({ logged }) => logged)]);
+}
+
+const STATS = ['lastRead', 'stockLength', 'damagePerMatch', 'firstLead', 'timeAhead', 'leadChanges', 'comebacks', 'firstDamage'] as const;
+const enough = (stats: TimelineStats) => STATS.filter((name) => stats[name].enough);
+
+describe('a session under the minimums', () => {
+  it('has nothing to show without a timeline', () => {
+    const stats = statsOf([], 3);
+    expect(stats.facts).toMatchObject({ logged: 3, filmed: 0, used: 0, leftOut: [], notWhole: [] });
+    expect(stats.facts.mainFighter).toEqual({ Matt: null, Shayne: null });
+    expect(stats.matches).toEqual([]);
+    expect(enough(stats)).toEqual([]);
+    expect(stats.comebacks).toEqual({ enough: false, needs: 25, has: 0 });
+    expect(stats.lastRead).toEqual({ enough: false, needs: 20, has: { Matt: 0, Shayne: 0 } });
+  });
+
+  it('says what each stat needs and what there is, and still gives the matches', () => {
+    const stats = statsOf(many(4, (i) => mattWins(i)));
+    expect(enough(stats)).toEqual([]);
+    expect(stats.stockLength).toEqual({ enough: false, needs: 20, has: { Matt: 4, Shayne: 12 } });
+    expect(stats.firstDamage).toEqual({ enough: false, needs: 25, has: 4 });
+    expect(stats.matches).toHaveLength(4);
+    expect(stats.matches[0].lead?.spans.map(({ ahead }) => ahead)).toEqual([null, 'Matt', null, 'Matt']);
+  });
+
+  it('shows the stats that have enough and not the others', () => {
+    // 10 matches with two stocks lost by Matt and three by Shayne in each.
+    const stats = statsOf(many(10, (i) => mattWins(i, {}, { left: 1 })));
+    expect(enough(stats)).toEqual(['lastRead', 'stockLength']);
+    // Shayne has 20 and Matt 19.
+    const oneShort = statsOf([...many(9, (i) => mattWins(i, {}, { left: 1 })), mattWins(9)]);
+    expect(oneShort.lastRead).toEqual({ enough: false, needs: 20, has: { Matt: 19, Shayne: 30 } });
+  });
+
+  it('counts a match whose end was not seen towards first damage only', () => {
+    const stats = statsOf([...many(24, (i) => mattWins(i)), mattWins(24, { flags: { endSeen: false } })]);
+    expect(stats.firstDamage).toMatchObject({ enough: true, matches: 25 });
+    for (const name of ['damagePerMatch', 'firstLead', 'timeAhead', 'leadChanges', 'comebacks'] as const) {
+      expect(stats[name]).toEqual({ enough: false, needs: 25, has: 24 });
+    }
+  });
+
+  it('shows everything at 25 whole matches', () => {
+    const stats = statsOf(many(25, (i) => mattWins(i)));
+    expect(enough(stats)).toEqual([...STATS]);
+  });
+});
+
+describe('timelines that count for nothing', () => {
+  const flagged = [
+    mattWins(1, { flags: { joinedLate: true } }),
+    mattWins(2, { flags: { interrupted: true } }),
+    mattWins(3, { sidesSure: false }),
+  ];
+
+  it('are left out of every count, with the reason', () => {
+    const stats = statsOf([mattWins(0), ...flagged]);
+    expect(stats.facts).toMatchObject({ logged: 4, filmed: 4, used: 1 });
+    expect(stats.facts.leftOut).toEqual([
+      { matchId: 'm1', why: ['joinedLate'] },
+      { matchId: 'm2', why: ['interrupted'] },
+      { matchId: 'm3', why: ['sidesNotRead'] },
+    ]);
+    expect(stats.matches.map(({ matchId }) => matchId)).toEqual(['m0']);
+    expect(stats.lastRead).toMatchObject({ has: { Matt: 1, Shayne: 3 } });
+  });
+
+  it('change no number', () => {
+    const night = many(25, (i) => mattWins(i + 10));
+    const { facts: _with, ...withThem } = statsOf([...flagged, ...night]);
+    const { facts: _without, ...without } = statsOf(night);
+    expect(withThem).toEqual(without);
+  });
+
+  it('are ignored when their match is not in the log', () => {
+    const { linked } = madeUp(mattWins(0));
+    expect(timelineStats([linked], []).facts).toMatchObject({ logged: 0, filmed: 0, used: 0 });
+  });
+});
+
+describe('matches that are not whole', () => {
+  it('are listed with the reason and the logged winner', () => {
+    const stats = statsOf([
+      mattWins(0),
+      mattWins(1, { flags: { endSeen: false } }),
+      mattWins(2, { winner: 'Shayne' }),
+    ]);
+    expect(stats.facts.whole).toEqual({ matches: 1, wins: { Matt: 1, Shayne: 0 } });
+    expect(stats.facts.notWhole).toEqual([
+      { matchId: 'm1', why: 'endNotSeen', winner: 'Matt' },
+      { matchId: 'm2', why: 'disagreesWithLog', winner: 'Shayne' },
+    ]);
+  });
+});
+
+describe('the order of the night', () => {
+  const as = (i: number, Shayne: string, Matt = 'Captain Falcon') => mattWins(i, { fighters: { Matt, Shayne } });
+  const blocks = (...fighters: string[]) => statsOf(fighters.map((fighter, i) => as(i, fighter))).facts.fighterBlocks.Shayne;
+
+  it('comes from when the matches were played, whatever order they arrive in', () => {
+    const night = [as(0, 'Snake'), as(1, 'Fox'), as(2, 'Kirby')];
+    const stats = statsOf([night[2], night[0], night[1]]);
+    expect(stats.matches.map(({ matchId }) => matchId)).toEqual(['m0', 'm1', 'm2']);
+    expect(stats.facts.fighterBlocks.Shayne).toEqual(['Snake', 'Fox', 'Kirby']);
+  });
+
+  it('has blocks only when no fighter came back', () => {
+    expect(blocks('Snake', 'Snake', 'Fox')).toEqual(['Snake', 'Fox']);
+    expect(blocks('Snake', 'Fox', 'Snake')).toBeNull();
+  });
+
+  it('has none to tell of with one fighter', () => {
+    expect(blocks('Snake', 'Snake')).toBeNull();
+    expect(blocks()).toBeNull();
+  });
+
+  it('calls a fighter the main one from three quarters of the matches', () => {
+    const main = (...fighters: string[]) => statsOf(fighters.map((f, i) => as(i, 'Fox', f))).facts.mainFighter.Matt;
+    expect(main('Kirby', 'Fox', 'Fox', 'Fox')).toEqual({ fighter: 'Fox', matches: 3, of: 4, mostly: true });
+    expect(main('Kirby', 'Fox', 'Fox')).toMatchObject({ fighter: 'Fox', matches: 2, mostly: false });
+  });
+});
+
+describe('matchup rows', () => {
+  it('need 20 of that player’s lost stocks', () => {
+    // Shayne loses 3 a match and Matt 2: Snake gives 30 and 20, Fox 18 and 12.
+    const night = many(16, (i) => mattWins(i, { fighters: { Matt: 'Captain Falcon', Shayne: i < 10 ? 'Snake' : 'Fox' } }, { left: 1 }));
+    const { lastRead } = statsOf(night);
+    if (!lastRead.enough) throw new Error('too few');
+    expect(lastRead.rows.map(({ player, fighters, stocks, matches }) => [player, fighters.Shayne, stocks, matches])).toEqual([
+      ['Matt', 'Snake', 20, 10],
+      ['Shayne', 'Snake', 30, 10],
+    ]);
+    expect(lastRead.rowGaps).toEqual([]);
+  });
+
+  it('are none when no matchup has enough', () => {
+    const night = many(12, (i) => mattWins(i, { fighters: { Matt: 'Captain Falcon', Shayne: `Fighter ${i % 2}` } }, { left: 1 }));
+    const { stockLength } = statsOf(night);
+    expect(stockLength).toMatchObject({ enough: true, rows: [], rowGaps: [] });
+  });
+});
+
+describe('a clear gap between the players', () => {
+  const clearIn = (matches: MadeUpMatch[]) => statsOf(matches).facts.clearPlayerGaps;
+  /** Half won by each, so that only the percents differ. */
+  const evenNight = (matt: number, shayne: number) =>
+    many(26, (i) => (i % 2 ? mattWins(i, {}, { matt, shayne }) : swapped(mattWins(i, {}, { matt: shayne, shayne: matt }))));
+
+  it('is named by its stat', () => {
+    expect(clearIn(evenNight(90, 90))).toEqual([]);
+    // Damage per match isn't clear: it differs far more between a match won and
+    // a match lost than between the players.
+    expect(clearIn(evenNight(140, 90))).toEqual(['lastRead']);
+  });
+
+  it('is not claimed for last reads the reader’s misses could explain', () => {
+    // Matt’s are 15 higher in every match, and one read in six may be 19.6 low.
+    const near = (matt: number, i: number) => mattWins(i, {}, { left: 1, matt, shayne: 60 + 10 * (i % 10) });
+    const stats = statsOf(many(30, (i) => near(75 + 10 * (i % 10), i)));
+    expect(stats.lastRead).toMatchObject({ gap: { value: 15, clear: false } });
+  });
+
+  it('covers who led first, who was ahead for longer and who took first damage', () => {
+    // Shayne’s meter moves first, Matt leads first and is never behind.
+    expect(clearIn(many(26, (i) => mattWins(i)))).toEqual(['stockLength', 'damagePerMatch', 'firstLead', 'timeAhead', 'firstDamage']);
+  });
+});
+
+describe('counts against coin-flip stocks', () => {
+  it('give the whole matches times the chance, to the nearest match', () => {
+    const { firstLead, leadChanges, comebacks } = statsOf(many(26, (i) => mattWins(i)));
+    // 26 matches: 17.875, 6.5 and 4.875.
+    expect(firstLead).toMatchObject({ leaderWon: { count: 26, of: 26, chanceCount: 18, clear: true } });
+    expect(leadChanges).toMatchObject({ changed: { count: 0, of: 26, chanceCount: 7, clear: true } });
+    expect(comebacks).toMatchObject({ won: { count: 0, of: 26, chanceCount: 5 } });
+  });
+
+  it('count a comeback for either player', () => {
+    // Matt is down to a last stock at 25 s and wins from there.
+    const comeback = (i: number): MadeUpMatch => mattWins(i, {
+      stocksLeft: 1,
+      Matt: { lastSeenAt: 124, stocks: [{ reads: [[5, 60]], lostAt: 12 }, { reads: [[20, 60]], lostAt: 25 }, { reads: [[115, 10]] }] },
+    });
+    const night = many(25, (i) => (i < 3 ? comeback(i) : i < 5 ? swapped(comeback(i)) : mattWins(i)));
+    expect(statsOf(night).comebacks).toMatchObject({ matches: 25, won: { count: 5 } });
+  });
+});
+
+describe('timelineStats', () => {
+  it('changes nothing it is given', () => {
+    const freeze = <T>(value: T): T => {
+      if (typeof value === 'object' && value !== null) Object.values(value).forEach(freeze);
+      return Object.freeze(value);
+    };
+    const made = many(25, (i) => mattWins(24 - i)).map(madeUp);
+    const players: Player[] = ['Matt', 'Shayne'];
+    const stats = timelineStats(freeze(made.map(({ linked }) => linked)), freeze(made.map(({ logged }) => logged)));
+    expect(players.map((player) => stats.facts.whole.wins[player])).toEqual([25, 0]);
+  });
+});
