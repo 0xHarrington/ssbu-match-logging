@@ -198,18 +198,6 @@ class PercentStore:
         self._prune()
         return name
 
-    def for_match(
-        self, capture_session_id: str, match_number: int
-    ) -> dict[str, Any] | None:
-        """The timeline for a match numbered by MatchTracker, if one arrived."""
-        for name in reversed(self._names()):
-            if not name.endswith(f"_{capture_session_id}.json"):
-                continue
-            timeline = self._load(name)
-            if timeline and timeline.get("matchNumber") == match_number:
-                return timeline
-        return None
-
     def for_card(self, card: CardKey) -> dict[str, Any] | None:
         """The timeline of the match this card was made for, if it arrived."""
         name = self.names_for([card])[0]
@@ -310,12 +298,5 @@ def create_percent_blueprint(store: PercentStore) -> Blueprint:
         except BadTimeline as problem:
             return jsonify({"success": False, "message": str(problem)}), 400
         return jsonify({"success": True, "name": store.save(timeline)})
-
-    @bp.route("/<capture_session_id>/<int:match_number>", methods=["GET"])
-    def get_timeline(capture_session_id: str, match_number: int) -> Any:
-        timeline = store.for_match(capture_session_id, match_number)
-        if timeline is None:
-            return jsonify({"success": False, "message": "No timeline"}), 404
-        return jsonify({"success": True, "timeline": timeline})
 
     return bp

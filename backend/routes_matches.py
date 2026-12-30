@@ -17,7 +17,6 @@ logger = logging.getLogger("app")
 bp = Blueprint("matches", __name__)
 
 
-@bp.route("/log_game", methods=["POST"])
 @bp.route("/api/log_game", methods=["POST"])
 def log_game():
     """Handle game logging POST requests."""
@@ -112,7 +111,6 @@ def get_recent_games():
         return jsonify({"success": False, "message": str(e)}), 500
 
 
-@bp.route("/matchup_stats", methods=["GET"])
 @bp.route("/api/matchup_stats", methods=["GET"])
 def get_matchup_stats():
     """Get historical stats for a specific character matchup."""

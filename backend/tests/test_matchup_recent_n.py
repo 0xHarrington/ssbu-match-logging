@@ -1,4 +1,4 @@
-"""Tests for the `recent_n` rolling-window param on /matchup_stats.
+"""Tests for the `recent_n` rolling-window param on /api/matchup_stats.
 
 The session page's matchup card uses it for its last-50 column. Only the seed
 row exists for Fox vs Falco (a Matt win), so most cases log extra games first.
@@ -21,7 +21,7 @@ def _log(client, winner, stage="Battlefield"):
 class TestRecentN:
     def test_absent_param_omits_key(self, client) -> None:
         body = client.get(
-            "/matchup_stats?shayne_character=Fox&matt_character=Falco"
+            "/api/matchup_stats?shayne_character=Fox&matt_character=Falco"
         ).get_json()
         assert body["total_games"] == 1
         assert body["matt_wins"] == 1
@@ -29,7 +29,7 @@ class TestRecentN:
 
     def test_window_larger_than_total_mirrors_all_time(self, client) -> None:
         body = client.get(
-            "/matchup_stats?shayne_character=Fox&matt_character=Falco&recent_n=50"
+            "/api/matchup_stats?shayne_character=Fox&matt_character=Falco&recent_n=50"
         ).get_json()
         assert body["recent_n"]["n"] == 50
         assert body["recent_n"]["games"] == body["total_games"] == 1
@@ -42,7 +42,7 @@ class TestRecentN:
         _log(client, "Shayne")
         _log(client, "Matt")
         body = client.get(
-            "/matchup_stats?shayne_character=Fox&matt_character=Falco&recent_n=2"
+            "/api/matchup_stats?shayne_character=Fox&matt_character=Falco&recent_n=2"
         ).get_json()
         assert body["total_games"] == 4
         assert body["recent_n"]["games"] == 2
@@ -51,7 +51,7 @@ class TestRecentN:
 
     def test_empty_matchup_returns_zeroed_window(self, client) -> None:
         body = client.get(
-            "/matchup_stats?shayne_character=Kirby&matt_character=Bowser&recent_n=50"
+            "/api/matchup_stats?shayne_character=Kirby&matt_character=Bowser&recent_n=50"
         ).get_json()
         assert body["total_games"] == 0
         assert body["recent_n"] == {
@@ -64,13 +64,13 @@ class TestRecentN:
     def test_invalid_recent_n_rejected(self, client) -> None:
         assert (
             client.get(
-                "/matchup_stats?shayne_character=Fox&matt_character=Falco&recent_n=0"
+                "/api/matchup_stats?shayne_character=Fox&matt_character=Falco&recent_n=0"
             ).status_code
             == 400
         )
         assert (
             client.get(
-                "/matchup_stats?shayne_character=Fox&matt_character=Falco&recent_n=abc"
+                "/api/matchup_stats?shayne_character=Fox&matt_character=Falco&recent_n=abc"
             ).status_code
             == 400
         )
