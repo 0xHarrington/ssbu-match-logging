@@ -3,7 +3,7 @@
 At the start of every stock the percent digits are drawn pure white with a
 near-black outline. Whatever colours the camera turned those two into show how
 it changed the picture, so each colour channel is stretched until they are
-white and black again. That removes haze, exposure and tint. See plans/012.
+white and black again. That removes haze, exposure and tint.
 
 The digits turn yellow, orange and red as percent rises, and pale scenery can
 pass for a white digit, so the percents the capture page has read decide which

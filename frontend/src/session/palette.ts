@@ -1,6 +1,5 @@
-// Player identity helpers for the Session experience. The redesign's canonical
-// accents live as CSS vars (--shayne / --matt); these expose them to inline
-// styles and give the raw hex where a computed value (e.g. a glow rgba) is
+// Player colours for the session page. They live as CSS vars (--shayne /
+// --matt); these expose them to inline styles and give the raw hex where a computed value (e.g. a glow rgba) is
 // needed.
 import type { Player } from '../types';
 

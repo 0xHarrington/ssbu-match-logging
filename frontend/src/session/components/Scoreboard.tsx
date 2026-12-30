@@ -1,4 +1,4 @@
-// Scoreboard — the cinematic desktop VS hero. The logged-in (home) player on
+// Scoreboard — the VS card in wide windows. The logged-in (home) player on
 // the left, two player cells mirrored around a center VS/GAME column, each
 // with the session's full character roster beneath the name, then a momentum
 // strip (split bar + run pips). Sizes clamp with the viewport so the card

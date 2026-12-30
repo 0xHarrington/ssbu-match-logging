@@ -1,16 +1,13 @@
-// AutoDetectSheet — entry point to the phone-camera auto-log flow.
-//
-// The V0 capture backend (plans/010) is live: /capture samples the phone
-// camera, the server extracts results via vision, and matches confirm on the
-// capture page itself. This sheet routes there (or to manual logging).
+// AutoDetectSheet — asks how to log: with the phone's camera, which opens
+// /capture, or by hand.
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 interface AutoDetectSheetProps {
   onClose: () => void;
-  /** Route into the manual log flow (mobile Log tab / desktop rail focus). */
+  /** Go to the log card. */
   onLogManually: () => void;
-  /** true on mobile -> dock to the bottom as a sheet; else center as a card. */
+  /** Dock to the bottom as a sheet instead of centering as a card. */
   mobile?: boolean;
 }
 
@@ -68,20 +65,20 @@ export default function AutoDetectSheet({ onClose, onLogManually, mobile = false
             ◉ CAMERA AUTO-LOG
           </div>
           <div style={{ position: 'absolute', bottom: 12, left: 12, right: 12, fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--gray)' }}>
-            Point your phone at the TV — matches confirm themselves
+            Point your phone at the TV, then confirm each match
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--aqua)', boxShadow: '0 0 8px var(--aqua)' }} />
-          <span style={{ fontSize: 13, color: 'var(--aqua)', fontFamily: 'var(--font-mono)' }}>Live — V0</span>
+          <span style={{ fontSize: 13, color: 'var(--aqua)', fontFamily: 'var(--font-mono)' }}>Auto capture</span>
         </div>
         <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--fg-light)', marginBottom: 2, fontFamily: 'var(--font-display)' }}>
-          Auto-detect is here
+          Let a phone read the match
         </div>
         <div style={{ fontSize: 13, color: 'var(--gray)', marginBottom: 20 }}>
-          Prop a phone facing the TV on the capture page and it reads each results
-          screen for you — every match becomes a one-tap confirm card.
+          Prop a phone or iPad sideways, facing the TV, with the capture page open.
+          After each match you get a card to check and confirm.
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
           <button

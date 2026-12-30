@@ -1,7 +1,7 @@
 """Auto-logging: phone frames -> a confirm card per match.
 
-Started as plans/010, extended by plans/011. The /capture page straightens the
-TV picture and POSTs a frame every few seconds. Each frame gets one Haiku
+See docs/CAPTURE.md. The /capture page straightens the TV picture and POSTs a
+frame every few seconds. Each frame gets one Haiku
 structured-output call that classifies the screen and reads the names and the
 places. Three readers add to it during play: StageReader (stage_matcher.py)
 names the stage from the scenery, stock_reader.py cuts out the stock icons, and

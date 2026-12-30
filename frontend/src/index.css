@@ -16,18 +16,17 @@
   --orange: #fe8019;
   --gray: #a89984;
 
-  /* --- Session Command Center redesign tokens --- */
-  /* Depth ramp (darker than --bg0, used by the new shell/scoreboard) */
+  /* Depth ramp: surfaces darker than --bg0 */
   --deep0: #161312;   /* app canvas */
-  --deep1: #0f0d0c;   /* sidebar / log rail */
-  --deep2: #0c0a09;   /* phone bezel / deepest wells */
+  --deep1: #0f0d0c;   /* sidebar */
+  --deep2: #0c0a09;   /* deepest wells */
   --panel: #1b1817;   /* tiles / screen bg */
   --card: #221f1e;    /* card surface */
   --line: #3c3836;    /* border */
   --line-2: #2a2624;  /* subtle border */
   --border-light: #504945;
   --faint: #665c54;   /* faint text */
-  /* Player identity (the redesign's canonical per-player accents) */
+  /* Player identity */
   --shayne: #fe8019;
   --shayne-deep: #d65d0e;
   --matt: #b8bb26;
@@ -1246,7 +1245,7 @@ button:focus, .stage-button:focus, .stocks-button:focus, .submit-button:focus {
   margin-bottom: 0;
 }
 
-/* Add new matchup stats styles */
+/* Matchup stats */
 .matchup-stats {
   background-color: var(--bg2);
   border-radius: var(--card-radius);

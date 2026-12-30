@@ -7,7 +7,6 @@ export default defineConfig({
     proxy: {
       '/api': 'http://127.0.0.1:5000',
       '/log_game': 'http://127.0.0.1:5000',
-      '/add_game': 'http://127.0.0.1:5000',
       '/matchup_stats': 'http://127.0.0.1:5000',
     }
   }

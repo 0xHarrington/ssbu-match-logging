@@ -1,4 +1,4 @@
-"""Counting stock icons and working out how a match ended (plans/011 step 2)."""
+"""Counting stock icons and working out how a match ended."""
 
 import io
 

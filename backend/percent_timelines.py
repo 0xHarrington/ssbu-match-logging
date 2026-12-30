@@ -2,7 +2,7 @@
 
 The browser reads the damage meters itself (frontend/src/capture/percent*.ts)
 and posts one timeline when a match ends. One JSON file per match is kept under
-DATA_DIR/vision/percents/. The match log is never touched. See plans/012.
+DATA_DIR/vision/percents/. The match log is never touched. See docs/PERCENTS.md.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ Label = tuple[int, float]
 
 # A match number is not enough to find a timeline: numbers start at 1 again when
 # the server restarts. So the timeline must also end when its card says play did.
-# A card is queued 10 to 20 s after play stops (plans/011), about 25 s with a slow
+# A card is queued 10 to 20 s after play stops, about 25 s with a slow
 # read. Matches are 30 s apart and last 30 s, so the match before ended at least
 # 70 s before the card and the match after ends at least 40 s after it. 45 s lies
 # halfway between 20 and 70, which allows a clock about 20 s slow. A timeline cannot
@@ -201,7 +201,7 @@ class PercentStore:
     def for_match(
         self, capture_session_id: str, match_number: int
     ) -> dict[str, Any] | None:
-        """The timeline for a match numbered by StageTracker, if one arrived."""
+        """The timeline for a match numbered by MatchTracker, if one arrived."""
         for name in reversed(self._names()):
             if not name.endswith(f"_{capture_session_id}.json"):
                 continue

@@ -1,5 +1,5 @@
-"""Auto-logging (plans/010, plans/011): normalization, the pending queue and the
-/api/vision/* routes with the Anthropic calls faked out."""
+"""Auto capture: normalization, the pending queue and the /api/vision/*
+routes with the Anthropic calls faked out."""
 
 import io
 import json
@@ -629,7 +629,7 @@ def test_keyframe_bad_requests(vision_env):
     assert post_keyframe(client, mattSide="middle").status_code == 400
 
 
-# --- continuous monitor (plans/011 step 1) ---------------------------------
+# --- continuous monitor ----------------------------------------------------
 
 
 def gameplay_frame(stage: str | None) -> FrameExtraction:

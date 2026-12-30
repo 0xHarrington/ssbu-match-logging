@@ -1,12 +1,5 @@
-# Fly.io config — mirrors the nesty deployment pattern (single machine, ewr,
-# data on a persistent volume, secrets via `flyctl secrets set`).
-#
-# First-time setup (see docs/DEPLOY.md for the full runbook):
-#   fly launch --no-deploy --copy-config
-#   fly volumes create ssbu_data --region ewr --size 1
-#   fly secrets set SITE_USERS="matt:<pw>,shayne:<pw>"   # per-user logins
-#   (legacy fallback: SITE_PASSWORD=<shared pw> — any username, one password)
-#   fly deploy --remote-only --ha=false
+# Fly.io config: one machine in ewr, data on a volume, logins as secrets.
+# docs/DEPLOY.md has the commands.
 
 app = "ssbu-match-logger"
 primary_region = "ewr"

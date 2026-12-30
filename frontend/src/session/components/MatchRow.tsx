@@ -1,5 +1,5 @@
 // MatchRow — a single logged match, shared by the session feed, the see-all
-// modal, and the mobile momentum feed. A 6px accent bar in the winner's color,
+// modal, and the narrow momentum feed. A 6px accent bar in the winner's color,
 // the char-vs-char line (home player's fighter first), stage/time, the winner
 // label, an optional damage chart button, and an optional edit ✎.
 import type { CSSProperties } from 'react';

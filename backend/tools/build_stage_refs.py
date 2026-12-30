@@ -4,7 +4,7 @@
 
 Writes only 16x9 thumbnails, so no readable picture of the room is stored.
 iPhone recordings are HDR and a live camera stream is not, so every frame is
-stored twice: as recorded, and converted to ordinary colour. See plans/011.
+stored twice: as recorded, and converted to ordinary colour.
 """
 
 from __future__ import annotations

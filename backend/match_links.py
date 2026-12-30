@@ -1,7 +1,7 @@
 """Which percent timeline belongs to which logged match.
 
 A confirm card knows its capture session, its match number, its time and Matt's
-side, but the match log does not, and its columns do not change (plans/011). So
+side, but the match log does not, and its columns do not change. So
 confirming a card notes them here under the new match_id, in
 DATA_DIR/vision/match_links.json.
 The timeline is looked up on every read, as it can arrive after the confirm.

@@ -27,8 +27,8 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
-      // Legacy debt: ~40 `any`s on ECharts callbacks and API payloads.
-      // Re-promote to 'error' once the typed API layer lands (ROADMAP §4).
+      // Two `catch (err: any)` are left, in SessionComparison.tsx. Make this
+      // 'error' once they are gone.
       '@typescript-eslint/no-explicit-any': 'warn',
     },
   },

@@ -153,7 +153,7 @@ class TestSiteUsersCsrf:
         assert res.status_code == 401
 
 
-class TestLegacySitePasswordCsrf:
+class TestSharedPasswordCsrf:
     def test_foreign_origin_blocked(
         self, client, monkeypatch: pytest.MonkeyPatch
     ) -> None:

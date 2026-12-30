@@ -10,8 +10,8 @@ import smashvilleImage from '../assets/stages/smashville.avif';
 
 // Stage-name -> image map with literal key inference (`satisfies` instead of
 // an index-signature annotation, so `keyof` stays the union of actual stage
-// names). Yoshi's Story is no longer in the active stage list but is kept so
-// historical matches still render their stage art.
+// names). Yoshi's Story can't be picked, but older matches were played on it
+// and still need its picture.
 const STAGE_IMAGES = {
   'Battlefield': bfImage,
   'Small Battlefield': sbfImage,
@@ -28,7 +28,7 @@ const STAGE_IMAGES = {
  *  callers can index it with dynamic stage names off match rows. */
 export const stageImages: Record<string, string> = STAGE_IMAGES;
 
-/** The 8 active stages, in the picker order the design specifies. Typed
+/** The 8 stages that can be picked, in picker order. Typed
  *  against the literal keys of STAGE_IMAGES so a typo/renamed stage fails to
  *  compile instead of silently falling back to a placeholder texture. Yoshi's
  *  Story is deliberately excluded (see STAGE_IMAGES above). */

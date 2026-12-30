@@ -7,7 +7,7 @@
 // must be the frame reads that backend/tools/score_session.py caches, for the
 // name tags. Needs ffmpeg. OUT_DIR gets NN.json for each match (the body the
 // browser would post to /api/percents), index.json, reads.jsonl.gz (every
-// sample) and scorecard.md. See plans/012.
+// sample) and scorecard.md. See docs/PERCENTS.md.
 import { fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';

@@ -1,4 +1,4 @@
-"""MatchTracker (plans/011): match boundaries, votes, and when a match is done."""
+"""MatchTracker: match boundaries, votes, and when a match is done."""
 
 import numpy as np
 import pytest
@@ -146,7 +146,7 @@ def test_starting_the_camera_mid_match_does_not_skip_it():
     assert feed(tracker, PLAY, IDLE, IDLE).too_short, "the next one was seen start"
 
 
-# --- evidence and closing (step 2) ------------------------------------------
+# --- evidence and closing ---------------------------------------------------
 
 STRIP = np.zeros((32, 67, 3), dtype=np.uint8)
 LOBBY = Sighting("other")

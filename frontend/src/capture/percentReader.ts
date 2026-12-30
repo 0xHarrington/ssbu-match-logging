@@ -2,7 +2,7 @@
 //
 // It works on the red channel, where white, yellow, orange and red digits all
 // turn into white shapes with a black outline. The shapes come from
-// backend/tools/build_percent_templates.py. See plans/012.
+// backend/tools/build_percent_templates.py. See docs/PERCENTS.md.
 import templateData from './percentTemplates.json';
 
 interface DigitData {

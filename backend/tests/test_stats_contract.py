@@ -1,11 +1,8 @@
-"""Shape-parity test for /api/stats — plan 007 step 5.
+"""/api/stats has the same keys with and without games.
 
 GameDataManager.get_stats() has two branches: an empty-data early return and
-a populated-data build-out. The empty branch used to omit four keys the
-populated branch adds (top_shayne_chars, top_matt_chars, avg_stocks_shayne,
-avg_stocks_matt), so the client's shape changed depending on whether any
-games had been logged yet. This pins the fix: both branches return the same
-key set.
+a populated-data build-out. Both must return the same key set, so the client
+sees one shape whether or not any games have been logged.
 """
 
 from pathlib import Path

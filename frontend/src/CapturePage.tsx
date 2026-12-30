@@ -1,5 +1,5 @@
-// CapturePage — live monitor for a TV filmed by a propped phone or iPad
-// (plans/011; the confirm flow dates from plans/010).
+// CapturePage — live monitor for a TV filmed by a propped phone or iPad. See
+// docs/CAPTURE.md.
 //
 // The TV corners are marked once, every sample is straightened to a flat 16:9
 // picture, and one frame goes to the backend every few seconds. The backend

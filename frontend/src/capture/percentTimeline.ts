@@ -11,7 +11,7 @@
 // A lost stock always blanks the meter. So digits that show but cannot be read
 // still rule one out, while time when nobody was watching does not. A TV
 // blocked from view looks just like the end of a match, so percents that come
-// back soon after carry on the same match. See plans/012.
+// back soon after carry on the same match. See docs/PERCENTS.md.
 
 /** Player 1 is on the left of the screen, player 2 on the right. */
 export type Sides<T> = readonly [T, T];

@@ -33,7 +33,7 @@ SEED_ROWS: list[dict[str, Any]] = [
         "match_id": "seedmatch0001",
     },
     {
-        # Legacy row: missing timestamp and match_id (the 218-row historical case)
+        # A row with no timestamp or match_id, which the boot repair fills in
         "datetime": "2025-10-25 18:54:03",
         "shayne_character": "Donkey Kong",
         "matt_character": "Kirby",
