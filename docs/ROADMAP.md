@@ -51,8 +51,6 @@ Until then, a second pair of players gets an app of their own
 | Player names appear in API responses in three styles (`shayne_wins`, `shayne`, `Shayne`), while the pages think in home and away. Bugs about whose side is shown come from that seam, so convert a page completely or not at all | API and pages |
 | Streaks are worked out separately in several places | `game_data.py`, `routes_players.py`, `routes_sessions.py` |
 | Some responses are wrapped in `{success, …}` and some aren't | API |
-| Routes no page calls: the win-rate timeline, both heatmaps, the character and session timelines, `/api/vision/frames/<name>`, `GET /api/percents/<session>/<n>` | `routes_players.py`, `routes_sessions.py`, `vision.py`, `percent_timelines.py` |
-| `/log_game` and `/matchup_stats` also answer without `/api`; only tests use them | `routes_matches.py` |
 
 ## Decided against
 

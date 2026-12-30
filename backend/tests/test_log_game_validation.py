@@ -111,15 +111,6 @@ class TestLogGameValidation:
         assert res.status_code == 200 and res.get_json()["success"]
         assert len(pd.read_csv(data_dir / "game_results.csv")) == 3
 
-    def test_bare_alias_behaves_the_same(self, client, data_dir: Path) -> None:
-        before = _csv_bytes(data_dir)
-        bad = client.post("/log_game", json={**VALID_PAYLOAD, "winner": "Nobody"})
-        assert bad.status_code == 400 and bad.get_json()["success"] is False
-        assert _csv_bytes(data_dir) == before
-        good = client.post("/log_game", json=VALID_PAYLOAD)
-        assert good.status_code == 200 and good.get_json()["success"]
-        assert len(pd.read_csv(data_dir / "game_results.csv")) == 3
-
     def test_stats_failure_still_200(
         self, client, appmod, data_dir: Path, monkeypatch
     ) -> None:
@@ -150,12 +141,11 @@ class TestUnhashableCharacterValues:
         ],
         ids=["shayne-dict", "shayne-list", "matt-dict", "matt-list"],
     )
-    @pytest.mark.parametrize("route", ["/api/log_game", "/log_game"])
     def test_unhashable_character_400_writes_nothing(
-        self, client, data_dir: Path, field: str, value: Any, route: str
+        self, client, data_dir: Path, field: str, value: Any
     ) -> None:
         before = _csv_bytes(data_dir)
-        res = client.post(route, json={**VALID_PAYLOAD, field: value})
+        res = client.post("/api/log_game", json={**VALID_PAYLOAD, field: value})
         assert res.status_code == 400, res.get_json()
         body = res.get_json()
         assert body["success"] is False

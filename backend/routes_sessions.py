@@ -14,46 +14,6 @@ logger = logging.getLogger("app")
 bp = Blueprint("sessions", __name__)
 
 
-@bp.route("/api/sessions/timeline")
-def get_sessions_timeline():
-    """Get timeline data showing games played per session over time."""
-    try:
-        sessions = data_manager.get_sessions()
-
-        if not sessions:
-            return jsonify({"success": True, "data": []})
-
-        # Format data for timeline visualization
-        timeline_data = []
-        for session in sessions:
-            timeline_data.append(
-                {
-                    "session_id": session["session_id"],
-                    "date": session["start_time"].split(" ")[0],  # Extract date part
-                    "datetime": session["start_time"],
-                    "games": session["total_games"],
-                    "shayne_wins": session["shayne_wins"],
-                    "matt_wins": session["matt_wins"],
-                    "duration_minutes": session["duration_minutes"],
-                }
-            )
-
-        # Sort by date
-        timeline_data.sort(key=lambda x: x["datetime"])
-
-        return jsonify(
-            {
-                "success": True,
-                "data": timeline_data,
-                "total_sessions": len(timeline_data),
-            }
-        )
-
-    except Exception as e:
-        logger.error(f"Error in sessions timeline endpoint: {str(e)}")
-        return jsonify({"success": False, "message": str(e), "data": []})
-
-
 @bp.route("/api/head_to_head_stats")
 def get_head_to_head_stats():
     """Get comprehensive head-to-head statistics between players."""

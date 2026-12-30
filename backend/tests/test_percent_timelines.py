@@ -41,13 +41,18 @@ def changed(**fields: Any) -> dict[str, Any]:
     return {**copy.deepcopy(TIMELINE), **fields}
 
 
-def test_round_trip_through_the_api(client: Any) -> None:
+def stored(store: PercentStore, number: int = 4) -> dict[str, Any] | None:
+    """The timeline a card made as the match ended would find."""
+    return store.for_card((TIMELINE["captureSessionId"], number, TIMELINE["endedAt"]))
+
+
+def test_a_posted_timeline_is_stored(client: Any, data_dir: Path) -> None:
     assert client.post("/api/percents", json=TIMELINE).status_code == 200
-    session = TIMELINE["captureSessionId"]
-    body = client.get(f"/api/percents/{session}/4").get_json()
-    assert body["timeline"]["stocksLost"] == [3, 1]
-    assert body["timeline"]["sides"][0]["points"] == [[10.0, 0.0], [12.3, 15.1]]
-    assert client.get(f"/api/percents/{session}/5").status_code == 404
+    store = PercentStore(str(data_dir), _atomic_replace)
+    timeline = stored(store)
+    assert timeline is not None and timeline["stocksLost"] == [3, 1]
+    assert timeline["sides"][0]["points"] == [[10.0, 0.0], [12.3, 15.1]]
+    assert stored(store, number=5) is None
 
 
 def test_the_match_log_is_not_touched(client: Any, data_dir: Path) -> None:
@@ -112,7 +117,7 @@ def test_posting_a_match_again_replaces_it(tmp_path: Path) -> None:
     first = store.save(parse_timeline(TIMELINE))
     second = store.save(parse_timeline(changed(stocksLeft=1)))
     assert first == second
-    found = store.for_match(TIMELINE["captureSessionId"], 4)
+    found = stored(store)
     assert found is not None and found["stocksLeft"] == 1
 
 
@@ -120,7 +125,7 @@ def test_a_damaged_file_is_skipped(tmp_path: Path) -> None:
     store = PercentStore(str(tmp_path), _atomic_replace)
     name = store.save(parse_timeline(TIMELINE))
     Path(store.folder, name).write_text("{")
-    assert store.for_match(TIMELINE["captureSessionId"], 4) is None
+    assert stored(store) is None
 
 
 def test_the_oldest_files_go_first(
