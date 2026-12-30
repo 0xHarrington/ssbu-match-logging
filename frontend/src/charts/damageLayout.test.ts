@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { LinkedPercents } from '../types';
 import { damageStory } from './damage';
 import {
+  CLOCK,
+  MARGIN,
   boxOf,
+  clockWidth,
   damagePlot,
   labelParts,
   percentTicks,
@@ -24,14 +27,15 @@ const AREA = { left: 40, right: 300, top: 0, bottom: 200 };
 const mark = (x: number, y: number, side: Mark['side'] = 'above', text = '100%'): Mark => ({ player: 'Matt', x, y, side, text });
 
 describe('axes', () => {
-  it('ends the percent axis on the next 50, and no lower than 100', () => {
+  it('ends the percent axis on the highest read, and no lower than 100', () => {
     expect(percentTop([12.5])).toBe(100);
     expect(percentTop([100])).toBe(100);
-    expect(percentTop([146, 177.6])).toBe(200);
+    expect(percentTop([146, 177.6])).toBe(177.6);
   });
 
   it('spreads percent ticks out once there are too many', () => {
     expect(percentTicks(150)).toEqual([0, 50, 100, 150]);
+    expect(percentTicks(177.6)).toEqual([0, 50, 100, 150]);
     expect(percentTicks(400)).toEqual([0, 100, 200, 300, 400]);
     expect(percentTicks(450)).toEqual([0, 100, 200, 300, 400]);
   });
@@ -47,16 +51,19 @@ describe('axes', () => {
 
 describe('plotHeight', () => {
   it('goes by the width when the screen is tall enough', () => {
-    expect(plotHeight(296, 844)).toBe(240);
-    expect(plotHeight(226, 568)).toBe(240);
+    expect(plotHeight(296, 844)).toBe(250);
+    expect(plotHeight(226, 700)).toBe(250);
     expect(plotHeight(776, 900)).toBe(330);
   });
 
-  it('fits the readout and the plot in the modal of a phone on its side', () => {
-    // What the modal shows below its header, less the readout’s 38 px.
-    expect(plotHeight(752, 390)).toBeLessThanOrEqual(261 - 38);
-    expect(plotHeight(476, 320)).toBeLessThanOrEqual(198 - 38);
-    expect(plotHeight(752, 390)).toBeGreaterThan(200);
+  it('fits the plot and the panels under it in the modal of a phone on its side', () => {
+    // Measured in Chrome at 844 by 390: the modal, less its borders, and what is
+    // in it besides the plot. A note above the plot takes a line of its own.
+    const [modal, header, padding, panels, note] = [349, 83, 8, 12 + 52, 31];
+    const used = (notes: number) => header + padding + notes * note + plotHeight(752, 390, notes) + panels;
+    expect(used(0)).toBeLessThanOrEqual(modal);
+    expect(used(1)).toBeLessThanOrEqual(modal);
+    expect(plotHeight(752, 390)).toBeGreaterThan(180);
   });
 
   it('stops shrinking while there is still a plot to read', () => {
@@ -79,15 +86,27 @@ describe('polyline', () => {
 });
 
 describe('placeLabels', () => {
-  it('keeps room beside the number for its player’s dot', () => {
+  it('centres a number on its mark, with no dot while it sits right by it', () => {
     const [label] = placeLabels([mark(150, 100)], [], AREA);
     const { left, right } = boxOf(label);
+    expect([label.player, label.dotted]).toEqual(['Matt', false]);
+    expect((left + right) / 2).toBe(150);
+    expect(labelParts(label)).toEqual({ dot: null, text: left });
+  });
+
+  it('gives a number that had to move off its mark a dot, and room for it', () => {
+    // Nothing free above, so it goes beside.
+    const above: Array<[number, number]> = [[40, 82], [300, 82]];
+    const [label] = placeLabels([mark(150, 100)], [above], AREA);
+    const { left, right } = boxOf(label);
     const { dot, text } = labelParts(label);
-    expect(label.player).toBe('Matt');
-    // A 6 px dot and its ring, a gap, then four figures of 7.2 px.
-    expect(dot - 3).toBeGreaterThan(left);
-    expect(text).toBeGreaterThan(dot + 3);
-    expect(text + 4 * 7.2).toBeCloseTo(right, 5);
+    expect(label.dotted).toBe(true);
+    // A 6 px dot and its ring, a gap, then the figures.
+    expect(dot !== null && dot - 3).toBeGreaterThan(left);
+    expect(dot !== null && text - dot).toBeGreaterThan(3);
+    const [plain] = placeLabels([mark(150, 100)], [], AREA);
+    const wide = boxOf(plain).right - boxOf(plain).left;
+    expect(right - text).toBeCloseTo(wide, 5);
   });
 
   it('puts a lone label above its knockout, or right of a line end', () => {
@@ -140,14 +159,30 @@ describe('placeLabels', () => {
   });
 });
 
+describe('placeLabels among crosses', () => {
+  const crossAt = (x: number, y: number) => ({ left: x - 4.5, right: x + 4.5, top: y - 4.5, bottom: y + 4.5 });
+
+  it('would sooner lie on a line than on another stock’s cross', () => {
+    // Lines everywhere, so no place is free, and a cross above and right of the mark.
+    const cross = crossAt(162, 84);
+    const lines = Array.from({ length: 20 }, (_, i): Array<[number, number]> => [[0, i * 10], [300, i * 10]]);
+    const [without] = placeLabels([mark(150, 100)], lines, AREA);
+    expect(touches(boxOf(without), cross)).toBe(true);
+    const [label] = placeLabels([mark(150, 100)], lines, AREA, [cross]);
+    expect(touches(boxOf(label), cross)).toBe(false);
+  });
+});
+
 describe('damagePlot', () => {
-  it.each([[226, 240], [296, 240], [476, 156], [640, 330], [776, 330], [752, 219]])('keeps every label of real matches apart at %d by %d px', (width, height) => {
+  it.each([[226, 250], [296, 250], [476, 150], [640, 330], [776, 330], [752, 190]])('keeps every label of real matches apart at %d by %d px', (width, height) => {
     for (const timeline of [finished, bothOut]) {
       const { labels } = damagePlot(storyOf(timeline), width, height);
       const boxes = labels.map(boxOf);
       boxes.forEach((box, i) => {
         expect(boxes.slice(i + 1).filter((other) => touches(box, other))).toEqual([]);
         expect(box.right).toBeLessThanOrEqual(width);
+        // The time over the cursor has the top to itself.
+        expect(box.top).toBeGreaterThanOrEqual(CLOCK.height);
       });
     }
   });
@@ -155,6 +190,22 @@ describe('damagePlot', () => {
   it('labels every lost stock and the last percent of a player still in', () => {
     const { labels } = damagePlot(storyOf(finished), 640);
     expect(labels.map((l) => l.text).sort()).toEqual(['102%', '146%', '178%', '73%', '77%', '99%']);
+  });
+
+  it('has room for the time over the cursor at both ends of the plot', () => {
+    expect(MARGIN.left).toBeGreaterThanOrEqual(clockWidth('0:00') / 2);
+    expect(MARGIN.right).toBeGreaterThanOrEqual(clockWidth('10:00') / 2);
+  });
+
+  it('marks every lost stock where its line drops, and the end of a line still in', () => {
+    const { ends } = damagePlot(storyOf(finished), 640);
+    expect(ends.Matt.map(({ lost }) => lost)).toEqual([true, true, true]);
+    expect(ends.Shayne.map(({ lost }) => lost)).toEqual([true, true, false]);
+    const { paths } = damagePlot(storyOf(finished), 640);
+    ends.Shayne.forEach(({ at }, i) => {
+      const path = paths.Shayne[i];
+      expect(path[path.length - 1]).toEqual(at);
+    });
   });
 
   it('says whose each label is', () => {
@@ -167,7 +218,8 @@ describe('damagePlot', () => {
   it('leaves a last percent its place right of the line', () => {
     const story = storyOf({ ...finished, endSeen: false });
     const { labels, paths } = damagePlot(story, 226);
-    const [endX, endY] = paths.Shayne[paths.Shayne.length - 1];
+    const last = paths.Shayne[paths.Shayne.length - 1];
+    const [endX, endY] = last[last.length - 1];
     const label = labels.find((l) => l.text === '77%');
     expect(label?.cy).toBe(endY);
     expect(label && boxOf(label).left).toBeGreaterThanOrEqual(endX + 5);

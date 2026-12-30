@@ -221,9 +221,12 @@ suit line plots and pulled attention from the numbers. ECharts did not come back
   `<image>` icons, because html2canvas renders SVG without the page's CSS.
 - **Damage chart (2026-12-29):** one match's percent timeline, opened from the
   match's row where a timeline is linked (`/api/percents/linked`,
-  `/api/matches/<id>/percents`). Two stepped lines on one axis, with the last
-  read before each lost stock in text above the plot and a dot in the player's
-  colour beside every number on it. `damage.ts` decides what a timeline may
+  `/api/matches/<id>/percents`). Two stepped lines on one axis, with an ✕ and
+  the last read at each lost stock; a number that has to move off its mark gets a
+  dot in its player's colour. Redrawn 2026-12-30 after a mock-up Matt picked:
+  stage art behind (`ModalShell`'s `backdrop`), the time over the cursor, and
+  panels under the plot (`DamagePanels.tsx`) with each player's percent and stocks
+  left at that moment, or at the end with no cursor. `damage.ts` decides what a timeline may
   claim: no stock count when it joined late or was interrupted, and no final
   knockout or winner when the end was not seen. `damageLayout.ts` does the
   geometry. It is not on the tearsheet.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LinkedPercents } from '../types';
-import { damageStory, notesFor, percentAt, summaryOf } from './damage';
+import { damageStory, notesFor, percentAt, standingAt, summaryOf } from './damage';
 import fixture from './fixtures/timelines.json';
 
 type Timeline = LinkedPercents['timeline'];
@@ -74,24 +74,25 @@ describe('damageStory', () => {
   });
 
   it('counts the last stock of both when they went out together', () => {
-    const { lines, winner, stocksLost } = damageStory(linked(bothOut, { mattSide: 'left' }));
+    const story = damageStory(linked(bothOut, { mattSide: 'left' }));
+    const { lines, winner } = story;
     expect(winner).toBe('Matt');
-    expect(stocksLost).toEqual({ Matt: 1, Shayne: 3 });
+    expect([standingAt(story, 'Matt', null).stocksLeft, standingAt(story, 'Shayne', null).stocksLeft]).toEqual([2, 0]);
     expect(percents(lines.Matt.lost)).toEqual([143.8]);
     expect(percents(lines.Shayne.lost)).toEqual([92.6, 84.9, 51.4]);
     expect([lines.Matt.out, lines.Shayne.out]).toEqual([true, true]);
   });
 
-  it('claims no last knockout and no counts when the end was not seen', () => {
-    const { lines, winner, stocksLost } = damageStory(linked({ ...finished, endSeen: false }));
-    expect([winner, stocksLost]).toEqual([null, null]);
+  it('claims no winner and no last knockout when the end was not seen', () => {
+    const { lines, winner } = damageStory(linked({ ...finished, endSeen: false }));
+    expect(winner).toBeNull();
     expect([lines.Matt.out, lines.Shayne.out]).toEqual([false, false]);
     expect(percents(lines.Matt.lost)).toEqual([73.4, 99.2]);
   });
 
   it.each(['joinedLate', 'interrupted'] as const)('claims no counts when %s, but still who went last', (flag) => {
-    const { lines, winner, stocksLost } = damageStory(linked({ ...finished, [flag]: true }));
-    expect([winner, stocksLost]).toEqual(['Shayne', null]);
+    const { lines, winner, stocksCounted } = damageStory(linked({ ...finished, [flag]: true }));
+    expect([winner, stocksCounted]).toEqual(['Shayne', false]);
     expect(lines.Matt.out).toBe(true);
     expect(percents(lines.Matt.lost)).toEqual([73.4, 99.2, 146]);
   });
@@ -99,8 +100,8 @@ describe('damageStory', () => {
   it('claims nothing about the end of a match nobody won', () => {
     const [a, b] = finished.sides;
     const quit = { ...finished, sides: [a, { ...b, knockouts: [] }] as const };
-    const { lines, winner, stocksLost } = damageStory(linked(quit));
-    expect([winner, stocksLost]).toEqual([null, null]);
+    const { lines, winner } = damageStory(linked(quit));
+    expect(winner).toBeNull();
     expect(lines.Matt.out).toBe(false);
   });
 });
@@ -129,6 +130,75 @@ describe('percentAt', () => {
     expect(percentAt(Matt, 128)).toBeNull();
     expect(percentAt(Shayne, 128)).toBe(77.1);
     expect(percentAt({ ...Matt, steps: [[5, 10]] }, 4)).toBeNull();
+  });
+});
+
+describe('stocks', () => {
+  const of = (timeline: Timeline, player: 'Matt' | 'Shayne') => damageStory(linked(timeline)).lines[player].stocks;
+
+  it('splits a line into stocks, each up to its drop', () => {
+    const stocks = of(finished, 'Shayne');
+    expect(stocks.map(({ steps }) => steps[0][1])).toEqual([0, 0, 0]);
+    expect(stocks.map(({ steps }) => Math.round(steps[steps.length - 1][1]))).toEqual([178, 102, 77]);
+    expect(stocks.map(({ lost }) => lost)).toEqual([true, true, false]);
+    // Each starts where the one before it dropped.
+    expect(stocks.slice(1).map(({ steps }) => steps[0][0])).toEqual(stocks.slice(0, 2).map(({ until }) => until));
+    expect(of(finished, 'Matt').map(({ lost }) => lost)).toEqual([true, true, true]);
+  });
+
+  it('keeps a last hit read only once in the stock it took', () => {
+    const [, second, third] = of(hitReadOnce, 'Shayne');
+    expect(second.steps[second.steps.length - 1][1]).toBe(120.4);
+    expect(second.until).toBeCloseTo(105.8);
+    expect(percents(third.steps).slice(0, 2)).toEqual([0, 20.4]);
+  });
+
+  it('counts a stock lost at 0%', () => {
+    const at = finished.startedAt;
+    const fell = { points: [[at, 0], [at + 20, 12]], knockouts: [{ at: at + 10, percent: 0 }], lastSeenAt: at + 30 } as const;
+    const [first, second] = of({ ...finished, endSeen: false, sides: [fell, finished.sides[1]] }, 'Shayne');
+    expect([first.until, first.lost]).toEqual([10, true]);
+    expect(percents(second.steps)).toEqual([0, 12]);
+  });
+});
+
+describe('standingAt', () => {
+  const at = (timeline: Timeline, player: 'Matt' | 'Shayne', sec: number | null) =>
+    standingAt(damageStory(linked(timeline)), player, sec);
+
+  it('gives the percent and the stocks left at a moment', () => {
+    const [first] = damageStory(linked(finished)).lines.Shayne.stocks;
+    expect(at(finished, 'Shayne', first.until - 0.1)).toEqual({ percent: 177.6, out: false, stocksLeft: 3 });
+    expect(at(finished, 'Shayne', first.until)).toEqual({ percent: 0, out: false, stocksLeft: 2 });
+  });
+
+  it('takes the last stock only after its last read', () => {
+    const { end } = damageStory(linked(finished)).lines.Matt;
+    expect(at(finished, 'Matt', end[0])).toEqual({ percent: 146, out: false, stocksLeft: 1 });
+    expect(at(finished, 'Matt', end[0] + 0.1)).toEqual({ percent: null, out: true, stocksLeft: 0 });
+  });
+
+  it('stands at the end of the match when no moment is given', () => {
+    expect(at(finished, 'Matt', null)).toEqual({ percent: null, out: true, stocksLeft: 0 });
+    expect(at(finished, 'Shayne', null)).toEqual({ percent: 77.1, out: false, stocksLeft: 1 });
+  });
+
+  it('has everyone at their last read when the end was not seen, and leaves the count to the log', () => {
+    const unseen = { ...finished, endSeen: false };
+    expect(at(unseen, 'Matt', null)).toEqual({ percent: 146, out: false, stocksLeft: null });
+    // Up to a moment that was read, the count holds.
+    expect(at(unseen, 'Matt', 126)).toEqual({ percent: 124.6, out: false, stocksLeft: 1 });
+  });
+
+  it('does not call the winner out for losing a stock on the last hit', () => {
+    const story = damageStory(linked(bothOut, { mattSide: 'left' }));
+    expect(standingAt(story, 'Matt', null)).toEqual({ percent: null, out: false, stocksLeft: 2 });
+    expect(standingAt(story, 'Shayne', null)).toEqual({ percent: null, out: true, stocksLeft: 0 });
+  });
+
+  it.each(['joinedLate', 'interrupted'] as const)('counts no stocks when %s, as some may be missing', (flag) => {
+    expect(at({ ...finished, [flag]: true }, 'Shayne', 60).stocksLeft).toBeNull();
+    expect(at({ ...finished, [flag]: true }, 'Shayne', null).stocksLeft).toBeNull();
   });
 });
 

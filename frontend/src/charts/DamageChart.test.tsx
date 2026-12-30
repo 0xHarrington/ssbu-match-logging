@@ -6,8 +6,8 @@ import { giveSize, mount } from '../testing/mount';
 import type { LinkedPercents, Player } from '../types';
 import { damageStory } from './damage';
 import { DamageChart } from './DamageChart';
-import { DamageNumbers } from './DamageNumbers';
 import { MARGIN, percentTop, plotHeight } from './damageLayout';
+import { DamagePanels } from './DamagePanels';
 import { DamagePlot } from './DamagePlot';
 import fixture from './fixtures/timelines.json';
 import { INK, PLAYER_FILL } from './theme';
@@ -18,8 +18,8 @@ const storyOf = (timeline: LinkedPercents['timeline'], mattSide: 'left' | 'right
 const FIGHTERS = { Matt: 'Captain Falcon', Shayne: 'Snake' };
 
 const textOf = (markup: string) => markup.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-const numbers = (story: ReturnType<typeof storyOf>) =>
-  textOf(renderToStaticMarkup(<DamageNumbers story={story} order={['Matt', 'Shayne']} fighters={FIGHTERS} />));
+const panels = (story: ReturnType<typeof storyOf>, at: number | null = null) =>
+  renderToStaticMarkup(<DamagePanels story={story} order={['Matt', 'Shayne']} fighters={FIGHTERS} at={at} compact={false} />);
 const plot = (story: ReturnType<typeof storyOf>, at: number | null = null) =>
   renderToStaticMarkup(<svg><DamagePlot story={story} order={['Matt', 'Shayne']} width={600} at={at} /></svg>);
 const chart = (story: ReturnType<typeof storyOf>) => (
@@ -32,29 +32,41 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('DamageNumbers', () => {
-  it('gives the last read before every lost stock, and the last one of a player still in', () => {
-    expect(numbers(storyOf(finished))).toBe(
-      'Last read before each lost stock Matt Captain Falcon 3 stocks lost 73%, 99%, 146% Shayne Snake 2 stocks lost 178%, 102% Still in, last read at 77%',
-    );
+describe('DamagePanels', () => {
+  it('shows how the match ended while no moment is pointed at', () => {
+    expect(textOf(panels(storyOf(finished)))).toBe('KO Matt 0 stocks left 77 % Shayne 1 stock left');
   });
 
-  it('gives a player with no lost stock a line too', () => {
-    const [a, b] = finished.sides;
-    const clean = { ...finished, sides: [{ ...a, knockouts: [] }, b] as const };
-    expect(numbers(storyOf(clean))).toContain('Shayne Snake No stocks lost Still in, last read at 77%');
+  it('follows the moment pointed at', () => {
+    expect(textOf(panels(storyOf(finished), 0))).toBe('0 % Matt 3 stocks left 0 % Shayne 3 stocks left');
+    expect(textOf(panels(storyOf(finished), 130))).toBe('KO Matt 0 stocks left 77 % Shayne 1 stock left');
   });
 
-  it('counts no stocks when some may be missing', () => {
-    for (const flag of [{ joinedLate: true }, { interrupted: true }, { endSeen: false }]) {
-      expect(numbers(storyOf({ ...finished, ...flag }))).not.toMatch(/\d stocks? lost|no stocks/i);
+  it('greys out as many stocks as were lost', () => {
+    const page = document.createElement('div');
+    page.innerHTML = panels(storyOf(finished));
+    const stocks = [...page.querySelectorAll<HTMLElement>('[data-mark="stock"]')];
+    expect(stocks.map((icon) => icon.dataset.lost)).toEqual(['true', 'true', 'true', 'false', 'true', 'true']);
+  });
+
+  it('shows no stocks when some may be missing', () => {
+    for (const flag of [{ joinedLate: true }, { interrupted: true }]) {
+      const markup = panels(storyOf({ ...finished, ...flag }));
+      expect(markup).not.toContain('data-mark="stock"');
+      expect(textOf(markup)).toBe('KO Matt 77 % Shayne');
     }
   });
 
-  it('does not say a player was still in when the end was not seen', () => {
-    const text = numbers(storyOf({ ...finished, endSeen: false }));
-    expect(text).toContain('73%, 99% Last read at 146%');
-    expect(text).not.toMatch(/still in/i);
+  it('claims no knockout when the end was not seen', () => {
+    expect(textOf(panels(storyOf({ ...finished, endSeen: false })))).toBe('146 % Matt 77 % Shayne');
+  });
+
+  it('says KO only of the loser when both went out on the last hit', () => {
+    expect(textOf(panels(storyOf(bothOut, 'left')))).toBe('– Matt 2 stocks left KO Shayne 0 stocks left');
+  });
+
+  it('has a dash once a line stops with nobody known to be out', () => {
+    expect(textOf(panels(storyOf({ ...finished, endSeen: false }), 131))).toContain('– Matt');
   });
 });
 
@@ -69,8 +81,8 @@ describe('wording', () => {
       expect(page.querySelector('svg')?.getAttribute('aria-label')).toContain('’s last read before each lost stock: ');
       expect(page.querySelectorAll('[data-mark="line"]')).toHaveLength(2);
       expect(page.innerHTML).not.toMatch(/lost at|out at|KO at|knocked out|knockout percent|ended on/i);
-      expect(page.innerHTML).toContain('a last read can be low: 6 of the 48 checked');
-      expect(page.innerHTML).toContain('A misread can put one high');
+      expect(page.innerHTML).toContain('the last percent read before a lost stock');
+      expect(page.innerHTML).toContain('6 of the 48 checked were low');
       expect(page.innerHTML).not.toMatch(/floor|at least|one in eight/i);
       await close();
     }
@@ -78,11 +90,24 @@ describe('wording', () => {
 });
 
 describe('DamagePlot', () => {
-  it('draws one line each and a cross only on a last knockout that was seen', () => {
-    expect(count(plot(storyOf(finished)), 'data-mark="line"')).toBe(2);
-    expect(count(plot(storyOf(finished)), 'data-mark="out"')).toBe(1);
-    expect(count(plot(storyOf(bothOut, 'left')), 'data-mark="out"')).toBe(2);
-    expect(count(plot(storyOf({ ...finished, endSeen: false })), 'data-mark="out"')).toBe(0);
+  it('draws one line each, a cross on every stock seen lost, and a dot on a line still in', () => {
+    const marks = (story: ReturnType<typeof storyOf>) =>
+      ['line', 'lost', 'in'].map((mark) => count(plot(story), `data-mark="${mark}"`));
+    expect(marks(storyOf(finished))).toEqual([2, 5, 1]);
+    expect(marks(storyOf(bothOut, 'left'))).toEqual([2, 4, 0]);
+    expect(marks(storyOf({ ...finished, endSeen: false }))).toEqual([2, 4, 2]);
+  });
+
+  it('puts the time over the cursor, and nothing there without one', () => {
+    expect(plot(storyOf(finished))).not.toContain('data-mark="clock"');
+    const page = document.createElement('div');
+    page.innerHTML = plot(storyOf(finished), 75.9);
+    const clock = page.querySelector('[data-mark="clock"]');
+    const cursor = page.querySelector('[data-mark="cursor"]');
+    expect(clock?.textContent).toBe('1:15');
+    expect(clock?.querySelector('text')?.getAttribute('x')).toBe(cursor?.getAttribute('x1'));
+    const box = clock?.querySelector('rect');
+    expect(Number(box?.getAttribute('y')) + Number(box?.getAttribute('height'))).toBeLessThanOrEqual(Number(cursor?.getAttribute('y1')));
   });
 
   it('marks the moment pointed at on both lines, or only where there are reads', () => {
@@ -171,7 +196,8 @@ describe.each(['left', 'right'] as const)('whose is whose, with Matt on the %s',
   it.each(PLAYERS)('draws %s’s reads in their colour, up to their last read', (player) => {
     const [line, ...others] = marksOf(null, `[data-mark="line"][stroke="${PLAYER_FILL[player]}"]`);
     expect(others).toEqual([]);
-    const corners = (line.getAttribute('d') ?? '').slice(1).split('L').map((corner) => corner.split(' ').map(Number));
+    // One stretch per stock, each from its own M.
+    const corners = (line.getAttribute('d') ?? '').slice(1).split(/[ML]/).map((corner) => corner.split(' ').map(Number));
     const { points, lastSeenAt } = sideOf(player);
     const percents = points.map(([, percent]) => percent);
     const [lastX, lastY] = corners[corners.length - 1];
@@ -180,10 +206,12 @@ describe.each(['left', 'right'] as const)('whose is whose, with Matt on the %s',
     expect(Math.min(...corners.map(([, y]) => y))).toBeCloseTo(yAt(Math.max(...percents)), 0);
   });
 
-  it('puts the cross on the player who went out, in their colour', () => {
-    const out: Player = mattSide === 'left' ? 'Shayne' : 'Matt';
-    const strokes = marksOf(null, '[data-mark="out"] path').map((path) => path.getAttribute('stroke'));
-    expect(strokes[strokes.length - 1]).toBe(PLAYER_FILL[out]);
+  it('crosses each lost stock in its player’s colour, and dots the line still in', () => {
+    const winner: Player = mattSide === 'left' ? 'Matt' : 'Shayne';
+    const crosses = marksOf(null, '[data-mark="lost"]').map((cross) => [...cross.querySelectorAll('path')].pop()?.getAttribute('stroke'));
+    const lost = (player: Player) => crosses.filter((stroke) => stroke === PLAYER_FILL[player]).length;
+    expect(PLAYERS.map(lost)).toEqual(PLAYERS.map((player) => (player === winner ? 2 : 3)));
+    expect(marksOf(null, '[data-mark="in"]').map((dot) => dot.getAttribute('fill'))).toEqual([PLAYER_FILL[winner]]);
   });
 
   it.each(PLAYERS)('puts %s’s dot on their own line', (player) => {
@@ -191,12 +219,21 @@ describe.each(['left', 'right'] as const)('whose is whose, with Matt on the %s',
     expect(Number(dot.getAttribute('cy'))).toBeCloseTo(yAt(heldAt(player, 60)), 0);
   });
 
-  it('dots each number on the plot in its player’s colour, and keeps the number in ink', () => {
-    const labels = marksOf(null, '[data-mark="label"]').map((label) => [
-      label.querySelector('[data-mark="owner"]')?.getAttribute('fill'),
-      label.querySelector('text')?.getAttribute('fill'),
-      label.textContent,
-    ]);
+  it('puts each number by its player’s own mark, or dots it in their colour, and keeps it in ink', () => {
+    const ends = marksOf(null, '[data-mark="lost"], [data-mark="in"]').map((mark) => ({
+      fill: [...mark.querySelectorAll('path')].pop()?.getAttribute('stroke') ?? mark.getAttribute('fill'),
+      x: Number(mark.getAttribute('data-x')),
+      y: Number(mark.getAttribute('data-y')),
+    }));
+    const labels = marksOf(null, '[data-mark="label"]').map((label) => {
+      const text = label.querySelector('text');
+      // Its middle: a figure is about 8 px wide.
+      const x = Number(text?.getAttribute('x')) + 4 * (text?.textContent?.length ?? 0);
+      const y = Number(text?.getAttribute('y'));
+      const near = [...ends].sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+      const owner = label.querySelector('[data-mark="owner"]')?.getAttribute('fill') ?? near.fill;
+      return [owner, text?.getAttribute('fill'), label.textContent];
+    });
     const wanted = PLAYERS.flatMap((player) => {
       const { points, knockouts } = sideOf(player);
       const percents = [...knockouts.map(({ percent }) => percent), points[points.length - 1][1]];
@@ -205,18 +242,19 @@ describe.each(['left', 'right'] as const)('whose is whose, with Matt on the %s',
     expect([...labels].sort()).toEqual([...wanted].sort());
   });
 
-  it('keys each name with its line’s colour', () => {
+  it.each([true, false])('keys each name with its line’s colour, compact: %s', (compact) => {
     const page = document.createElement('div');
     page.innerHTML = renderToStaticMarkup(
-      <DamageNumbers story={story} order={['Matt', 'Shayne']} fighters={FIGHTERS} />,
+      <DamagePanels story={story} order={['Matt', 'Shayne']} fighters={FIGHTERS} at={null} compact={compact} />,
     );
-    const keys = [...page.querySelectorAll<HTMLElement>('[aria-hidden]')];
+    const keys = [...page.querySelectorAll<HTMLElement>('[data-mark="key"]')];
     expect(keys.map((key) => [key.nextElementSibling?.textContent, key.style.background])).toEqual(
       PLAYERS.map((player) => [player, PLAYER_FILL[player]]),
     );
   });
 
   it('reads out each player’s own percent', async () => {
+    giveSize(600, 900);
     const { page, close } = await mount(chart(story));
     const slider = page.querySelector('[role="slider"]');
     const press = (key: string) =>
@@ -225,7 +263,8 @@ describe.each(['left', 'right'] as const)('whose is whose, with Matt on the %s',
     const [matt, shayne] = PLAYERS.map((player) => `${Math.round(heldAt(player, 60))}%`);
     expect(matt).not.toBe(shayne);
     expect(slider?.getAttribute('aria-valuetext')).toBe(`1:00, Matt ${matt}, Shayne ${shayne}`);
-    expect(page.textContent).toContain(`1:00${matt}Matt${shayne}Shayne`);
+    expect(page.querySelector('[data-mark="clock"]')?.textContent).toBe('1:00');
+    expect(page.querySelector('[data-mark="panels"]')?.textContent).toMatch(new RegExp(`^${matt}Matt.*${shayne}Shayne`));
     await close();
   });
 });

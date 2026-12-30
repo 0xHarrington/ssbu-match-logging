@@ -4,12 +4,15 @@ import { useEffect, type ReactNode } from 'react';
 
 interface ModalShellProps {
   width: number;
-  title: string;
-  subtitle?: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
   onClose: () => void;
   /** Constrain height and let the caller's content scroll (see-all list). */
   maxHeight?: number;
   bodyScroll?: boolean;
+  /** Decoration behind the header and the top of the body, which then run into
+   *  each other with no line between. Null for the same look with nothing there. */
+  backdrop?: ReactNode;
   children: ReactNode;
 }
 
@@ -20,6 +23,7 @@ export default function ModalShell({
   onClose,
   maxHeight,
   bodyScroll = false,
+  backdrop,
   children,
 }: ModalShellProps) {
   useEffect(() => {
@@ -46,6 +50,7 @@ export default function ModalShell({
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
+          position: 'relative',
           width,
           maxWidth: '100%',
           maxHeight: maxHeight ?? '90vh',
@@ -59,14 +64,16 @@ export default function ModalShell({
           overflow: 'hidden',
         }}
       >
+        {backdrop && <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>{backdrop}</div>}
         <div
           style={{
+            position: 'relative',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
-            padding: '20px 22px',
-            borderBottom: '1px solid var(--line-2)',
+            padding: backdrop === undefined ? '20px 22px' : '20px 22px 8px',
+            borderBottom: backdrop === undefined ? '1px solid var(--line-2)' : 'none',
             flex: '0 0 auto',
           }}
         >
@@ -87,14 +94,20 @@ export default function ModalShell({
               border: '1px solid var(--line)',
               color: 'var(--gray)',
               cursor: 'pointer',
-              fontSize: 15,
               flex: '0 0 auto',
+              // index.css pads every button, which leaves no room in one this small.
+              padding: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
-            ✕
+            <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden>
+              <path d="M2 2l10 10M12 2L2 12" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" />
+            </svg>
           </button>
         </div>
-        <div style={{ flex: bodyScroll ? 1 : '0 0 auto', overflowY: bodyScroll ? 'auto' : 'visible', minHeight: 0 }}>
+        <div style={{ position: 'relative', flex: bodyScroll ? 1 : '0 0 auto', overflowY: bodyScroll ? 'auto' : 'visible', minHeight: 0 }}>
           {children}
         </div>
       </div>

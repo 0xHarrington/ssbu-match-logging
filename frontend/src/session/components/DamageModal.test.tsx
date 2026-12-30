@@ -41,12 +41,24 @@ describe('DamageModal', () => {
   it('charts the percents of the match, each player with their own fighter', async () => {
     const { page, text, retry, close } = await open(match, { success: true, percents });
     expect(text()).toContain('Captain Falcon vs Snake');
-    expect(text()).toMatch(/Matt\s*Captain Falcon\s*3 stocks lost/);
-    expect(text()).toMatch(/Shayne\s*Snake\s*2 stocks lost/);
+    expect(text()).toContain('Shayne won, 1 stock left · Hollow Bastion · 21:53');
+    expect(text()).toMatch(/KO\s*Matt\s*0 stocks left/);
+    expect(text()).toMatch(/77%\s*Shayne\s*1 stock left/);
     expect(page.querySelector('svg')).not.toBeNull();
     expect(text()).not.toContain('match the log');
     expect(retry()).toBeUndefined();
     await close();
+  });
+
+  it('sets the stage behind it, and does without for a stage it has no picture of', async () => {
+    const shown = await open(match, { success: true, percents });
+    expect(shown.page.querySelector('[data-mark="stage"] img')?.getAttribute('src')).toContain('hollow');
+    await shown.close();
+    // About 220 old games have a timestamp where the stage should be.
+    const bare = await open({ ...match, stage: '1761264000' }, { success: true, percents });
+    expect(bare.page.querySelector('[data-mark="stage"]')).toBeNull();
+    expect(bare.text()).toContain('Captain Falcon vs Snake');
+    await bare.close();
   });
 
   it('says so when the percents dispute the logged result', async () => {
@@ -59,7 +71,7 @@ describe('DamageModal', () => {
     const { text, retry, close } = await open(match, { success: true }, { success: true, percents });
     expect(text()).toContain('no percents');
     await act(async () => retry()?.click());
-    await vi.waitFor(() => expect(text()).toContain('3 stocks lost'));
+    await vi.waitFor(() => expect(text()).toContain('0 stocks left'));
     expect(retry()).toBeUndefined();
     await close();
   });
