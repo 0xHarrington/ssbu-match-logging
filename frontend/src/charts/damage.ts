@@ -141,7 +141,8 @@ export const stocksText = (n: number) => `${n} stock${n === 1 ? '' : 's'}`;
 
 type Logged = Pick<Match, 'winner' | 'stocks_remaining'>;
 
-function contradiction({ winner, stocksLeft }: DamageStory, logged: Logged): string | null {
+/** What to say when the percents and the log disagree on a match, or null. */
+export function contradiction({ winner, stocksLeft }: DamageStory, logged: Logged): string | null {
   if (winner === null || (logged.winner !== 'Matt' && logged.winner !== 'Shayne')) return null;
   const loggedLeft = parseStocks(logged.stocks_remaining);
   const sameStocks = stocksLeft === null || loggedLeft === null || stocksLeft === loggedLeft;
