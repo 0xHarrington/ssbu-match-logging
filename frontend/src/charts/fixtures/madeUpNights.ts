@@ -23,6 +23,14 @@ export function mattWins(i: number, fields: Partial<MadeUpMatch> = {}, { left = 
   };
 }
 
+/** Matt wins with one stock left, and nobody is ahead before the last stock: both
+ *  players lose their first two within the same second. */
+export const neverLed = (i: number): MadeUpMatch => mattWins(i, {
+  stocksLeft: 1,
+  Matt: { lastSeenAt: 104, stocks: [{ reads: [[10, 80]], lostAt: 20 }, { reads: [[50, 90]], lostAt: 60 }, { reads: [[95, 30]] }] },
+  Shayne: { lastSeenAt: 100, stocks: [{ reads: [[12, 70]], lostAt: 20.5 }, { reads: [[50, 95]], lostAt: 60.5 }, { reads: [[95, 60]] }] },
+});
+
 /** The same match with the players swapped. */
 export const swapped = (match: MadeUpMatch): MadeUpMatch => ({ ...match, Matt: match.Shayne, Shayne: match.Matt, winner: 'Shayne' });
 

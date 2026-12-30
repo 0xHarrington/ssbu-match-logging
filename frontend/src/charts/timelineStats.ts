@@ -217,7 +217,7 @@ export interface FirstLead extends MatchStat {
   readonly nobody: number;
   /** Matt's share of the matches somebody led. */
   readonly mattShare: Count;
-  /** The matches won by the player who led first, whichever it was. */
+  /** Of the matches somebody led, those won by the player who led first. */
   readonly leaderWon: Count;
 }
 
@@ -313,7 +313,7 @@ function firstLead(whole: readonly MatchReads[]): FirstLead {
     players,
     nobody: whole.length - led,
     mattShare: countOf(players.Matt, led, EVEN),
-    leaderWon: countOf(won, whole.length, FIRST_LEADER_WINS),
+    leaderWon: countOf(won, led, FIRST_LEADER_WINS),
   };
 }
 

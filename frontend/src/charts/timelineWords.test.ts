@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { many, mattWins, statsOf, swapped } from './fixtures/madeUpNights';
+import { many, mattWins, neverLed, statsOf, swapped } from './fixtures/madeUpNights';
 import type { MadeUpMatch } from './fixtures/madeUp';
 import type { TimelineStats } from './timelineStats';
 import { pageWords, type PageWords } from './timelineWords';
@@ -178,6 +178,18 @@ describe('the words under the matchup rows', () => {
     );
     const both = many(20, (i) => ofFighters(i, i < 10 ? 'Captain Falcon' : 'Fox', i < 10 ? 'Snake' : 'Kirby', { matt: i < 10 ? 120 : 20 }));
     expect(underLastReads(both)[0][1]).toContain('higher with Falcon against Snake (20 stocks) than with Fox against Kirby (20 stocks).');
+  });
+});
+
+describe('the words about who led first', () => {
+  it('count only the matches somebody led', () => {
+    const { firstLead } = shown(wordsOf(statsOf(many(26, (i) => (i < 6 ? neverLed(i) : mattWins(i)))))).stats;
+    expect(firstLead).toMatchObject({
+      count: '26 matches',
+      notes: expect.arrayContaining([
+        'Who went ahead on stocks first. That player won 20 of the 20; if every stock were a coin flip, it would be about 14.',
+      ]),
+    });
   });
 });
 

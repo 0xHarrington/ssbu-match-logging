@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Player } from '../types';
 import { madeUp, type MadeUpMatch } from './fixtures/madeUp';
-import { many, mattWins, statsOf, swapped } from './fixtures/madeUpNights';
+import { many, mattWins, neverLed, statsOf, swapped } from './fixtures/madeUpNights';
 import { timelineStats, type TimelineStats } from './timelineStats';
 
 const STATS = ['lastRead', 'stockLength', 'damagePerMatch', 'firstLead', 'timeAhead', 'leadChanges', 'comebacks', 'firstDamage'] as const;
@@ -178,6 +178,13 @@ describe('counts against coin-flip stocks', () => {
     expect(firstLead).toMatchObject({ leaderWon: { count: 26, of: 26, chanceCount: 18, clear: true } });
     expect(leadChanges).toMatchObject({ changed: { count: 0, of: 26, chanceCount: 7, clear: true } });
     expect(comebacks).toMatchObject({ won: { count: 0, of: 26, chanceCount: 5 } });
+  });
+
+  it('hold the player who led first against the matches somebody led', () => {
+    const { firstLead } = statsOf(many(26, (i) => (i < 6 ? neverLed(i) : mattWins(i))));
+    expect(firstLead).toMatchObject({ matches: 26, players: { Matt: 20, Shayne: 0 }, nobody: 6 });
+    // 20 of 20 has a range from 83.9%, and 11 in 16 of 20 is 13.75.
+    expect(firstLead).toMatchObject({ leaderWon: { count: 20, of: 20, lo: 83.9, hi: 100, chanceCount: 14 } });
   });
 
   it('count a comeback for either player', () => {
