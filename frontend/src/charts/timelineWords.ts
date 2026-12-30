@@ -15,8 +15,6 @@ type Order = readonly [Player, Player];
 /** Which session the page is about. */
 export interface Night {
   readonly sessionId: string;
-  /** "2026-12-23 20:53:37", as the log has it. */
-  readonly startedOn: string;
 }
 
 export interface StatWords {
@@ -72,15 +70,8 @@ function leftOut({ facts }: TimelineStats): string[] {
   return [`${n} filmed match${n === 1 ? ' is' : 'es are'} left out because reading was interrupted, began late, or the name tags weren't read.`];
 }
 
-function dayInWords(startedOn: string): string {
-  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})/.exec(startedOn) ?? [];
-  if (!year) throw new Error(`Not a date: ${startedOn}`);
-  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-}
-
 /** Where the numbers come from, and whose fighter they are mostly about. */
-function source(stats: TimelineStats, night: Night): string {
+function source(stats: TimelineStats): string {
   const { logged, filmed, mainFighter } = stats.facts;
   const mostly = PLAYERS.flatMap((player) => {
     const main = mainFighter[player];
@@ -89,7 +80,7 @@ function source(stats: TimelineStats, night: Night): string {
       : [];
   });
   return [
-    `These numbers come from ${filmed} of the ${logged} games logged on ${dayInWords(night.startedOn)}, the ones that were filmed.`,
+    `These numbers come from ${filmed} of the ${logged} games in this session, the ones that were filmed.`,
     ...leftOut(stats),
     ...mostly,
   ].join(' ');
@@ -304,7 +295,7 @@ export function pageWords(stats: TimelineStats, night: Night, order: Order): Pag
   if (!names.some((name) => stats[name].enough)) return { kind: 'tooFew', said: [tooFew(stats)] };
   return {
     kind: 'stats',
-    said: [source(stats, night), ...wholeMatches(stats), ...orderPlayed(stats), clearGaps(stats), readersError(night)],
+    said: [source(stats), ...wholeMatches(stats), ...orderPlayed(stats), clearGaps(stats), readersError(night)],
     stats: Object.fromEntries(names.map((name) => [name, wordsFor(name, stats, order)])) as Record<StatName, StatWords | NeedsWords>,
   };
 }

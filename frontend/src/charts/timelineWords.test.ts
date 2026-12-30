@@ -4,7 +4,7 @@ import type { MadeUpMatch } from './fixtures/madeUp';
 import type { TimelineStats } from './timelineStats';
 import { pageWords, type PageWords } from './timelineWords';
 
-const NIGHT = { sessionId: '2027-02-03-20', startedOn: '2027-02-03 20:15:00' };
+const NIGHT = { sessionId: '2027-02-03-20' };
 const wordsOf = (stats: TimelineStats, night = NIGHT) => pageWords(stats, night, ['Matt', 'Shayne']);
 
 /** The words of a page with stats on it, or a failed test. */
@@ -79,9 +79,9 @@ describe('a session with too few timelines', () => {
 });
 
 describe('the sentences above the stats', () => {
-  it('give the session’s own date and counts, and the check only for the night that was checked', () => {
+  it('give the session’s own counts, and the check only for the night that was checked', () => {
     const said = saidIn(statsOf(many(25, (i) => mattWins(i)), 5));
-    expect(said[0]).toMatch(/^These numbers come from 25 of the 30 games logged on February 3, the ones that were filmed\./);
+    expect(said[0]).toMatch(/^These numbers come from 25 of the 30 games in this session, the ones that were filmed\./);
     expect(said[said.length - 1]).toBe(
       "The percents were read off the video. This session wasn't checked by eye. On December 23, 6 of 48 last reads before a lost stock were low, usually by 15 to 18 points, and none was high; across that whole night, probably about one in six were low. A misread can also put one high.",
     );
@@ -102,7 +102,7 @@ describe('the sentences above the stats', () => {
       mattWins(52, { sidesSure: false }),
     ];
     expect(saidIn(statsOf([...many(12, (i) => close(i)), ...flagged], 5))[0]).toContain(
-      "These numbers come from 15 of the 20 games logged on February 3, the ones that were filmed. 3 filmed matches are left out because reading was interrupted, began late, or the name tags weren't read. Matt played",
+      "These numbers come from 15 of the 20 games in this session, the ones that were filmed. 3 filmed matches are left out because reading was interrupted, began late, or the name tags weren't read. Matt played",
     );
     expect(saidIn(statsOf(many(12, (i) => close(i)))).join()).not.toContain('left out because');
   });

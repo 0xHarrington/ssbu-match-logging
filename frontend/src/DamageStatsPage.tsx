@@ -38,7 +38,7 @@ const BackLink = ({ sessionId }: { sessionId: string }) => (
   <Link to={`/sessions/${encodeURIComponent(sessionId)}`} style={{ ...quiet, color: 'var(--blue)', textDecoration: 'none' }}>← Back to the session</Link>
 );
 
-/** Over the stage of the first match filmed. */
+/** Over the stage of the first match that counts. */
 function WhoWasAhead({ matches, filmed, order, phone }: { matches: readonly MatchSummary[]; filmed: number; order: Order; phone: boolean }) {
   const plot = useColumnsHeight();
   const art = stageImages[matches[0].stage];
@@ -103,7 +103,7 @@ function Stats({ sessionId, stats, startedOn }: DamageStats & { sessionId: strin
   const { home, away } = useViewer();
   const room = useStatsWidth();
   const order = useMemo(() => [home, away] as const, [home, away]);
-  const words = useMemo(() => pageWords(stats, { sessionId, startedOn }, order), [stats, sessionId, startedOn, order]);
+  const words = useMemo(() => pageWords(stats, { sessionId }, order), [stats, sessionId, order]);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: room.phone ? 14 : 18, fontFamily: SANS }}>
       <Top sessionId={sessionId} startedOn={startedOn} />

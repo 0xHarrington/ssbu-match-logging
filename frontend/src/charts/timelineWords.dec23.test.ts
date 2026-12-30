@@ -14,7 +14,7 @@ const RANGE =
 describe('the page for December 23', () => {
   it('says this once, above the stats', () => {
     expect(said).toEqual([
-      "These numbers come from 38 of the 69 games logged on December 23, the ones that were filmed. Matt played Captain Falcon in 34 of the 38, so Matt's numbers are mostly Falcon's.",
+      "These numbers come from 38 of the 69 games in this session, the ones that were filmed. Matt played Captain Falcon in 34 of the 38, so Matt's numbers are mostly Falcon's.",
       "The end of two matches wasn't seen, so numbers that need a whole match use the other 36. Shayne won 20 of those and Matt 16. Matt won the two left out.",
       'In the filmed games Shayne played Snake first, then Donkey Kong, then Zero Suit Samus. A gap between two matchups is also a gap between earlier and later in the night.',
       "No gap between Matt and Shayne on this page is clear. A gap is called clear only if it holds with any one match left out and with the reader's misses counted against it.",
