@@ -53,6 +53,8 @@ const inWords = (n: number): string => NUMBERS[n - 1] ?? String(n);
 const alike = (counts: readonly number[]): string[] =>
   counts.map(counts.some((n) => n > NUMBERS.length) ? String : inWords);
 const matchesOf = (n: number, count = String(n)): string => `${count} match${n === 1 ? '' : 'es'}`;
+/** "1 filmed match", "15 filmed matches" */
+export const filmedMatches = (n: number): string => `${n} filmed match${n === 1 ? '' : 'es'}`;
 const capital = (text: string): string => text.replace(/^./, (first) => first.toUpperCase());
 
 /** "a", "a and b", "a, b and c" */

@@ -9,7 +9,8 @@ import { useViewer } from '../viewer';
 import { MatchColumns } from './MatchColumns';
 import { INK, SANS } from './theme';
 import { StatName } from './timelineParts';
-import { sessionMatches } from './timelineStats';
+import { filmedCount, sessionMatches } from './timelineStats';
+import { filmedMatches } from './timelineWords';
 
 /** `matches` is the session's log, complete. */
 export function DamageStatsCard({ sessionId, matches: log }: { sessionId: string; matches: readonly Match[] }) {
@@ -30,6 +31,7 @@ export function DamageStatsCard({ sessionId, matches: log }: { sessionId: string
   }, [sessionId]);
 
   const matches = useMemo(() => sessionMatches(percents, log), [percents, log]);
+  const filmed = useMemo(() => filmedCount(percents, log), [percents, log]);
   if (matches.length === 0) return null;
   return (
     <Link
@@ -39,7 +41,7 @@ export function DamageStatsCard({ sessionId, matches: log }: { sessionId: string
       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
         <span>
           <StatName size={14}>Damage stats</StatName>
-          <span style={{ fontSize: 13, color: INK.text }}>{matches.length} filmed match{matches.length === 1 ? '' : 'es'}</span>
+          <span style={{ fontSize: 13, color: INK.text }}>{filmedMatches(filmed)}</span>
         </span>
         <svg width={18} height={18} viewBox="0 0 18 18" aria-hidden style={{ flex: '0 0 auto' }}>
           <path d="M6 3l6 6-6 6" fill="none" stroke={INK.strong} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
@@ -47,7 +49,7 @@ export function DamageStatsCard({ sessionId, matches: log }: { sessionId: string
       </span>
       {/* Hidden, or its description would be read out as part of the link's name. */}
       <div aria-hidden>
-        <MatchColumns matches={matches} order={[home, away]} plot={phone ? 64 : 84} axis={false} />
+        <MatchColumns matches={matches} filmed={filmed} order={[home, away]} plot={phone ? 64 : 84} axis={false} />
       </div>
     </Link>
   );

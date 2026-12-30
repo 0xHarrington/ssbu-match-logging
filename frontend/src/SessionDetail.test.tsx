@@ -15,7 +15,7 @@ const match = (match_id: string, stage: string) => ({
   stage,
   stocks_remaining: 1,
 });
-const timeline = (interrupted: boolean) => madeUp(mattWins(0, { id: 'with', flags: { interrupted } })).linked;
+const timeline = (interrupted: boolean, id = 'with') => madeUp(mattWins(0, { id, flags: { interrupted } })).linked;
 const ANSWERS: Record<string, unknown> = {
   '/api/matches': { success: true, total: 2, matches: [match('with', 'Smashville'), match('without', 'Kalos Pokemon League')] },
   '/api/stats': { success: true, stats: { matt_win_rate: 50, shayne_win_rate: 50 } },
@@ -76,6 +76,15 @@ describe('the way in to the damage stats', () => {
     expect(wayIn(page)?.textContent).toBe('Damage stats1 filmed match');
     expect(wayIn(page)?.querySelector('svg[role="img"]')).not.toBeNull();
     expect(wayIn(page)?.previousElementSibling?.textContent).toContain('Story of the night');
+    await close();
+  });
+
+  it('counts the filmed matches that are left out too, and draws the others', async () => {
+    serve({ '/api/sessions/s1/percents': { success: true, percents: [timeline(false), timeline(true, 'without')] } });
+    const { page, close } = await open();
+    await vi.waitFor(() => expect(wayIn(page)).not.toBeNull());
+    expect(wayIn(page)?.textContent).toBe('Damage stats2 filmed matches');
+    expect(wayIn(page)?.querySelectorAll('[data-mark="column"]')).toHaveLength(1);
     await close();
   });
 

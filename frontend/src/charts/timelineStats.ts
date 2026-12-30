@@ -13,7 +13,7 @@ import {
   drawValues, inUnits, judge, LARGEST_MISS, lowReadAllowance, lowReadsAmong, median, medianByMatch, quantile, rangeOf, SEED,
   type DrawnValue, type Gap, type RawGap,
 } from './resample';
-import { sessionFacts, type SessionFacts, type SessionReads } from './sessionFacts';
+import { sessionFacts, type Filmed, type SessionFacts, type SessionReads } from './sessionFacts';
 import { rateOf } from './stats';
 
 type PerPlayer<T> = Readonly<Record<Player, T>>;
@@ -446,15 +446,19 @@ function clearPlayerGapsIn(stats: StatsByName): PlayerGap[] {
   });
 }
 
-/** The matches with a timeline and a row in the log, in the order they were
- *  played, and what was read in those that count. */
-function readSession(percents: readonly LinkedPercents[], matches: readonly Match[]): SessionReads {
+/** The matches with a timeline and a row in the log, in any order. */
+function filmedIn(percents: readonly LinkedPercents[], matches: readonly Match[]): Filmed[] {
   const rows = new Map(matches.map((match) => [match.match_id, match]));
-  const filmed = percents
-    .flatMap((linked) => {
-      const logged = rows.get(linked.matchId);
-      return logged ? [{ linked, logged }] : [];
-    })
+  return percents.flatMap((linked) => {
+    const logged = rows.get(linked.matchId);
+    return logged ? [{ linked, logged }] : [];
+  });
+}
+
+/** The filmed matches in the order they were played, and what was read in
+ *  those that count. */
+function readSession(percents: readonly LinkedPercents[], matches: readonly Match[]): SessionReads {
+  const filmed = filmedIn(percents, matches)
     .sort((a, b) => a.linked.timeline.startedAt - b.linked.timeline.startedAt);
   const used = filmed
     .filter(({ linked }) => leftOutBecause(linked).length === 0)
@@ -465,6 +469,10 @@ function readSession(percents: readonly LinkedPercents[], matches: readonly Matc
 /** `timelineStats(…).matches` on its own, which is quick. */
 export const sessionMatches = (percents: readonly LinkedPercents[], matches: readonly Match[]): MatchSummary[] =>
   readSession(percents, matches).used.map(summaryOf);
+
+/** `timelineStats(…).facts.filmed` on its own, which is quick. */
+export const filmedCount = (percents: readonly LinkedPercents[], matches: readonly Match[]): number =>
+  filmedIn(percents, matches).length;
 
 /** Everything a page of damage stats shows for one session, from its timelines
  *  and its rows in the log, in any order. The random draws take a moment, so

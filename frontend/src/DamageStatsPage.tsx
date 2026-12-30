@@ -39,7 +39,7 @@ const BackLink = ({ sessionId }: { sessionId: string }) => (
 );
 
 /** Over the stage of the first match filmed. */
-function WhoWasAhead({ matches, order, phone }: { matches: readonly MatchSummary[]; order: Order; phone: boolean }) {
+function WhoWasAhead({ matches, filmed, order, phone }: { matches: readonly MatchSummary[]; filmed: number; order: Order; phone: boolean }) {
   const plot = useColumnsHeight();
   const art = stageImages[matches[0].stage];
   return (
@@ -48,7 +48,7 @@ function WhoWasAhead({ matches, order, phone }: { matches: readonly MatchSummary
       <div style={{ position: 'relative', padding: phone ? '16px 14px' : '24px 28px 26px' }}>
         <StatName size={phone ? 18 : 20}>Who was ahead, match by match</StatName>
         <ColumnsKey matches={matches} order={order} />
-        <MatchColumns matches={matches} order={order} plot={plot} />
+        <MatchColumns matches={matches} filmed={filmed} order={order} plot={plot} />
       </div>
     </Panel>
   );
@@ -111,7 +111,7 @@ function Stats({ sessionId, stats, startedOn }: DamageStats & { sessionId: strin
         ? words.said.map((text) => <Say key={text} strong>{text}</Say>)
         : (
           <>
-            <WhoWasAhead matches={stats.matches} order={order} phone={room.phone} />
+            <WhoWasAhead matches={stats.matches} filmed={stats.facts.filmed} order={order} phone={room.phone} />
             <SaidOnce said={words.said} room={room} />
           </>
         )}

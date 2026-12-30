@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Player } from '../types';
 import { madeUp, type MadeUpMatch } from './fixtures/madeUp';
 import { many, mattWins, neverLed, statsOf, swapped } from './fixtures/madeUpNights';
-import { timelineStats, type TimelineStats } from './timelineStats';
+import { filmedCount, timelineStats, type TimelineStats } from './timelineStats';
 
 const STATS = ['lastRead', 'stockLength', 'damagePerMatch', 'firstLead', 'timeAhead', 'leadChanges', 'comebacks', 'firstDamage'] as const;
 const enough = (stats: TimelineStats) => STATS.filter((name) => stats[name].enough);
@@ -81,6 +81,14 @@ describe('timelines that count for nothing', () => {
     expect(timelineStats([unknown.linked], []).facts).toMatchObject({ logged: 0, filmed: 0, used: 0, unmatched: 1 });
     expect(timelineStats([known.linked, unknown.linked], [known.logged]).facts).toMatchObject({ filmed: 1, used: 1, leftOut: [], unmatched: 1 });
     expect(statsOf([mattWins(0)], 3).facts.unmatched).toBe(0);
+  });
+
+  it('are in the count of filmed matches, which can be had without the stats', () => {
+    const [counts, leftOut, unknown] = [mattWins(0), flagged[0], mattWins(4)].map(madeUp);
+    const timelines = [counts.linked, leftOut.linked, unknown.linked];
+    const log = [counts.logged, leftOut.logged];
+    expect(filmedCount(timelines, log)).toBe(2);
+    expect(filmedCount(timelines, log)).toBe(timelineStats(timelines, log).facts.filmed);
   });
 });
 

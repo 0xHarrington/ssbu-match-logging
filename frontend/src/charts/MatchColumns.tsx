@@ -1,4 +1,4 @@
-// Who was ahead on stocks, match by match: one column for each filmed match.
+// Who was ahead on stocks, match by match: one column for each match that counts.
 import { getCharacterIconUrl } from '../components/CharacterDisplay';
 import type { Player } from '../types';
 import { ChartFrame, Hit } from './frame';
@@ -38,6 +38,8 @@ function Strips({ strips }: Pick<ColumnsLayout, 'strips'>) {
 
 interface MatchColumnsProps {
   matches: readonly MatchSummary[];
+  /** How many matches were filmed, those not drawn included. */
+  filmed: number;
   /** Who reads first. */
   order: readonly Player[];
   /** The height of the columns, in pixels. */
@@ -46,10 +48,10 @@ interface MatchColumnsProps {
   axis?: boolean;
 }
 
-export function MatchColumns({ matches, order, plot, axis = true }: MatchColumnsProps) {
+export function MatchColumns({ matches, filmed, order, plot, axis = true }: MatchColumnsProps) {
   const layoutAt = (width: number) => columnsLayout(matches, order, width, { plot, axis });
   return (
-    <ChartFrame height={(width) => layoutAt(width).height} label={columnsSpoken(matches, order)}>
+    <ChartFrame height={(width) => layoutAt(width).height} label={columnsSpoken(matches, order, filmed)}>
       {(width) => {
         const { x0, x1, lines, columns, strips, texts } = layoutAt(width);
         return (

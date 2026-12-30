@@ -178,6 +178,16 @@ describe('a session with too few timelines', () => {
     await close();
   });
 
+  it('says in the words of the chart how many of the filmed matches it draws', async () => {
+    serveMadeUp([...many(4, (i) => mattWins(i)), mattWins(4, { flags: { interrupted: true } })]);
+    const mounted = await open('s1');
+    await loaded(mounted);
+    const { page, close } = mounted;
+    expect(page.querySelectorAll('[data-mark="column"]')).toHaveLength(4);
+    expect(page.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toMatch(/^4 of the 5 filmed matches in order, /);
+    await close();
+  });
+
   it('keeps the name of a stat without enough, and says what it needs', async () => {
     serveMadeUp(many(12, (i) => mattWins(i, {}, { left: 1 })));
     const mounted = await open('s1');

@@ -5,7 +5,7 @@ import { clockTime } from '../session/format';
 import type { Player } from '../types';
 import { runsOf, type Ahead, type MatchupGroup, type Unit } from './timelineLayout';
 import type { MatchSummary, StockSpread } from './timelineStats';
-import { calledName, one } from './timelineWords';
+import { calledName, filmedMatches, one } from './timelineWords';
 
 type Order = readonly Player[];
 
@@ -21,7 +21,8 @@ export function outlineLabel(matches: readonly MatchSummary[]): string | null {
   return reasons.size === 1 ? [...reasons][0] : 'Result not certain';
 }
 
-export function columnsSpoken(matches: readonly MatchSummary[], order: Order): string {
+/** `matches` are the ones drawn, of the `filmed` ones. */
+export function columnsSpoken(matches: readonly MatchSummary[], order: Order, filmed = matches.length): string {
   if (matches.length === 0) return 'No matches.';
   const [first, last] = [matches[0], matches[matches.length - 1]].map(({ datetime }) => clockTime(datetime));
   const each = matches.map((match, i) => {
@@ -34,7 +35,8 @@ export function columnsSpoken(matches: readonly MatchSummary[], order: Order): s
     const runs = runsOf(matches, player).map(({ name, from, to }) => `${name} in ${from === to ? from + 1 : `${from + 1} to ${to + 1}`}`);
     return `${player}’s fighter: ${runs.join(', ')}.`;
   });
-  const count = `${matches.length} filmed match${matches.length === 1 ? '' : 'es'} in order, ${first} to ${last}.`;
+  const drawn = matches.length < filmed ? `${matches.length} of the ` : '';
+  const count = `${drawn}${filmedMatches(filmed)} in order, ${first} to ${last}.`;
   return [count, `Who was ahead on stocks, from start to end: ${each.join('; ')}.`, ...fighters].join(' ');
 }
 

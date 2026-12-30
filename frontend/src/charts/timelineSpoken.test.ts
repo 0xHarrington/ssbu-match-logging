@@ -18,6 +18,14 @@ describe('the charts in words', () => {
     expect(text).toContain('Matt’s fighter: Captain Falcon in 1 to 25, Jigglypuff in 26 to 28, Captain Falcon in 29 to 37, Ganondorf in 38.');
   });
 
+  it('say how many of the filmed matches are drawn when some are left out', () => {
+    const { matches: drawn } = statsOf(many(12, (i) => mattWins(i)));
+    expect(columnsSpoken(drawn, ORDER, 15)).toMatch(/^12 of the 15 filmed matches in order, /);
+    expect(columnsSpoken(drawn, ORDER, 12)).toMatch(/^12 filmed matches in order, /);
+    expect(columnsSpoken(drawn.slice(0, 1), ORDER, 2)).toMatch(/^1 of the 2 filmed matches in order, /);
+    expect(columnsSpoken(drawn.slice(0, 1), ORDER, 1)).toMatch(/^1 filmed match in order, /);
+  });
+
   it('say the medians and ranges', () => {
     expect(halvesSpoken(lastRead.players, ORDER, '%')).toBe(
       'Matt’s stocks: median 125.6%, middle half 86.8% to 144.3%. Shayne’s stocks: median 131.1%, middle half 91.4% to 153.3%.',
