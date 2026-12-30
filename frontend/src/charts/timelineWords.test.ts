@@ -167,6 +167,13 @@ describe('the sentences above the stats', () => {
     const everyRowShort = many(12, (i) => ofFighters(i, 'Fox', i < 6 ? 'Snake' : 'Kirby'));
     expect(aboutOrder(everyRowShort)).toBeUndefined();
   });
+
+  it('leave that order out when no player has two rows to compare', () => {
+    // Only Snake has 20: of Shayne's stocks in seven matches, and of Matt's too in ten.
+    const snakeThenKirby = (snakes: number) => many(snakes + 4, (i) => ofFighters(i, 'Fox', i < snakes ? 'Snake' : 'Kirby'));
+    expect(aboutOrder(snakeThenKirby(7))).toBeUndefined();
+    expect(aboutOrder(snakeThenKirby(10))).toBeUndefined();
+  });
 });
 
 describe('the words under the matchup rows', () => {
@@ -181,6 +188,15 @@ describe('the words under the matchup rows', () => {
 
   it('don’t show when no matchup has 20', () => {
     expect(underLastReads(night(12, (i) => (i % 2 ? 'Snake' : 'Kirby')))).toEqual([[], []]);
+  });
+
+  it('call no gap clear or unclear when no player has two rows to compare', () => {
+    const range =
+      "The range is how far a median moves when the night's matches are redrawn at random. Matchups with fewer than 20 lost stocks aren't shown.";
+    const shayneOnly = night(11, (i) => (i < 7 ? 'Snake' : 'Kirby'));
+    expect(underLastReads(shayneOnly)).toEqual([[range], [range]]);
+    const oneEach = night(12, () => 'Snake');
+    expect(underLastReads(oneEach)).toEqual([[range], [range]]);
   });
 
   it('say when a matchup was filmed only if the fighters came in blocks', () => {

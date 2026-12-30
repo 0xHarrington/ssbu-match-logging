@@ -132,14 +132,17 @@ function wholeMatches({ facts: { whole, notWhole } }: TimelineStats): string[] {
   ].join(' ')];
 }
 
+/** Whether a player has two matchup rows to compare. */
+const comparesRows = ({ rowGaps }: StockStat): boolean => rowGaps.length > 0;
+
 /** Only where rows let two matchups be compared. */
 function orderPlayed({ facts: { fighterBlocks }, lastRead, stockLength }: TimelineStats): string[] {
-  const rows = [lastRead, stockLength].some((stat) => stat.enough && stat.rows.length > 0);
+  const compared = [lastRead, stockLength].some((stat) => stat.enough && comparesRows(stat));
   const played = PLAYERS.flatMap((player) => {
     const blocks = fighterBlocks[player];
     return blocks ? [`${player} played ${blocks[0]} first, ${blocks.slice(1).map((fighter) => `then ${fighter}`).join(', ')}`] : [];
   });
-  if (!rows || played.length === 0) return [];
+  if (!compared || played.length === 0) return [];
   return [
     `In the filmed games ${played.join(', and ')}. A gap between two matchups is also a gap between earlier and later in the night.`,
   ];
@@ -184,8 +187,10 @@ const HIGHER = {
   stockLength: (player: Player, size: number) => `${player}'s stocks lasted about ${size} seconds longer`,
 } as const;
 
-function underRows(name: keyof typeof HIGHER, { rows, rowGaps }: StockStat, { facts }: TimelineStats): string[] {
+function underRows(name: keyof typeof HIGHER, stat: StockStat, { facts }: TimelineStats): string[] {
+  const { rows, rowGaps } = stat;
   if (rows.length === 0) return [];
+  if (!comparesRows(stat)) return [RANGE];
   const clear = rowGaps.filter(({ gap }) => gap.clear).map(({ a, b, gap }) => {
     const [high, low] = gap.value >= 0 ? [a, b] : [b, a];
     const side = (row: MatchupRow, other: MatchupRow) => sideOfPair(row, other, facts.fighterBlocks);
