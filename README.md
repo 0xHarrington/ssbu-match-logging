@@ -109,9 +109,11 @@ flowchart LR
 - **Damage chart**: confirming a capture card links the logged match to its
   percent timeline (`DATA_DIR/vision/match_links.json`; the match CSV is
   unchanged). A linked match's row gets a chart button, in the session feed,
-  the see-all list and past sessions. It opens two stepped lines, one per
-  player: up with each hit, down to zero at each lost stock. Above the plot is
-  the last percent read before each lost stock. That number can be low, because
+  the see-all list and past sessions. It opens two stepped lines over a picture
+  of the stage, one line per player: up with each hit, and an ✕ at the last
+  percent read before each lost stock. Pointing at the plot, or tapping it, puts
+  the time over the cursor and shows both players' percent and stocks left at
+  that moment in panels under the plot. The percent at an ✕ can be low, because
   the hit that takes a stock is sometimes too quick to read: on the first
   recording, one night, 6 of the 48 checked were. A misread can also make it too
   high, though none of the 48 was. A timeline that joined late, was interrupted,
